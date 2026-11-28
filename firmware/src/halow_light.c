@@ -1,6 +1,8 @@
 #include "hardware_config.h"
 #include "device_platform.h"
 #include "halow_hardware.h"
+#include "geofence.h"
+#include "device_event.h"
 /* LwM2M over WPA3 HaLow, using either UDP or the MAC transport. */
 #ifdef RADAR_HALOW_LIGHT
 #include <errno.h>
@@ -569,6 +571,7 @@ static void run(void *unused1, void *unused2, void *unused3)
 {
 	struct link_session link = {.fd = -1};
 	lwm2m_context_t *ctx = NULL;
+	if (geofence_platform_init()) LOG_ERR("Geofence storage load failed; definitions unavailable");
 	lwm2m_object_t *common_objects[] = {
 		NULL,
 		get_server_object(1, "U", 300, false),
@@ -587,7 +590,7 @@ static void run(void *unused1, void *unused2, void *unused3)
 #if defined(CONFIG_EZ_DEV54_SENSORS)
 		&halow_accelerometer, &halow_gyrometer,
 #endif
-        &halow_hardware,
+        &halow_hardware, &geofence_object, &device_event_object,
     };
     lwm2m_object_t *objects[ARRAY_SIZE(common_objects) + 2];
     memcpy(objects, common_objects, sizeof(common_objects));

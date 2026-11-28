@@ -1,0 +1,126 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LWM2M xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://openmobilealliance.org/tech/profiles/LWM2M.xsd">
+  <Object ObjectType="MODefinition">
+    <Name>EdgeZ Geofence</Name>
+    <Description1>Independent persistent fences. Up to 8 instances per endpoint, IDs 0..65534. Shape-specific required creation resources and geometry rules are defined in docs/GEOFENCE.md.</Description1>
+    <ObjectID>31030</ObjectID>
+    <ObjectURN>urn:oma:lwm2m:x:31030</ObjectURN>
+    <LWM2MVersion>1.1</LWM2MVersion>
+    <ObjectVersion>1.0</ObjectVersion>
+    <MultipleInstances>Multiple</MultipleInstances>
+    <Mandatory>Optional</Mandatory>
+    <Resources>
+      <Item ID="0">
+        <Name>Name</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>String</Type>
+        <RangeEnumeration>0..31 bytes</RangeEnumeration>
+        <Units />
+        <Description>Optional at creation; defaults to empty.</Description>
+      </Item>
+      <Item ID="1">
+        <Name>Enabled</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Boolean</Type>
+        <RangeEnumeration />
+        <Units />
+        <Description>Defaults to true. Disabled fences have unknown status.</Description>
+      </Item>
+      <Item ID="2">
+        <Name>Center Latitude</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Float</Type>
+        <RangeEnumeration>-90..90</RangeEnumeration>
+        <Units>deg</Units>
+        <Description>Required for a circle. WGS84. Ignored for vertex shapes.</Description>
+      </Item>
+      <Item ID="3">
+        <Name>Center Longitude</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Float</Type>
+        <RangeEnumeration>-180..180</RangeEnumeration>
+        <Units>deg</Units>
+        <Description>Required for a circle. WGS84. Ignored for vertex shapes.</Description>
+      </Item>
+      <Item ID="4">
+        <Name>Radius</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Float</Type>
+        <RangeEnumeration>0..20000000</RangeEnumeration>
+        <Units>m</Units>
+        <Description>Strictly positive. Required for a circle; ignored for vertex shapes.</Description>
+      </Item>
+      <Item ID="5">
+        <Name>State</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>-1..1</RangeEnumeration>
+        <Units />
+        <Description>-1 unknown or disabled; 0 outside; 1 inside including boundary. Last accepted fix, not continuous tracking.</Description>
+      </Item>
+      <Item ID="6">
+        <Name>Evaluation Time</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Time</Type>
+        <RangeEnumeration />
+        <Units>s</Units>
+        <Description>UTC seconds of the evaluated fix; 0 when unknown.</Description>
+      </Item>
+      <Item ID="7">
+        <Name>Center Distance</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Float</Type>
+        <RangeEnumeration>-1..20015115</RangeEnumeration>
+        <Units>m</Units>
+        <Description>Great-circle distance for circles; -1 when unknown, disabled or vertex geometry.</Description>
+      </Item>
+      <Item ID="8">
+        <Name>Shape</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..2</RangeEnumeration>
+        <Units />
+        <Description>0 circle (default), 1 axis-aligned rectangle including square, 2 simple polygon.</Description>
+      </Item>
+      <Item ID="9">
+        <Name>Vertex Latitudes</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Multiple</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Float</Type>
+        <RangeEnumeration>-90..90</RangeEnumeration>
+        <Units>deg</Units>
+        <Description>Point IDs 0..N-1 paired with longitude IDs. Replace both coordinate arrays together. Empty for circle. Poles excluded for vertex geometry.</Description>
+      </Item>
+      <Item ID="10">
+        <Name>Vertex Longitudes</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Multiple</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Float</Type>
+        <RangeEnumeration>-180..180</RangeEnumeration>
+        <Units>deg</Units>
+        <Description>Same point count and IDs as latitude. Rectangle: 2 opposite corners. Polygon: 3..16 ordered vertices; no repeated closing point.</Description>
+      </Item>
+    </Resources>
+    <Description2>Project-local vendor identifier; OMNA allocation is not asserted. See docs/GEOFENCE.md.</Description2>
+  </Object>
+</LWM2M>

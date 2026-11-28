@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+void geofence_update(lwm2m_context_t *ctx, double lat, double lon, int64_t timestamp) {
+    (void)ctx; assert(isfinite(lat) && isfinite(lon) && timestamp>0);
+}
 static int64_t now;
 static bool powered;
 static int starts, stops, start_error, read_error, stop_error;

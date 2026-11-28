@@ -173,3 +173,9 @@ licenses; the binary license does not cover the entire SDK.
 See [third-party notices](THIRD-PARTY-NOTICES.md) for component scope and
 upstream references. This repository's [Apache-2.0 license](LICENSE) does not
 replace dependency-specific terms.
+
+## Geofence and device events
+
+Independent multi-instance Geofence (31030) supports circle, rectangle/square
+and polygon definitions; Device Event (31031) exposes generic device event history.
+See the [model, persistence and platform input details](docs/GEOFENCE.md).

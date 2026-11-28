@@ -1,0 +1,126 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LWM2M xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://openmobilealliance.org/tech/profiles/LWM2M.xsd">
+  <Object ObjectType="MODefinition">
+    <Name>EdgeZ Device Event</Name>
+    <Description1>Generic device-produced event interface with a volatile ring of 16 fixed slots. Stable event identity is Category and Code; Producer names the module. Optional LwM2M source, explicit time basis and bounded UTF-8 payload. Read and Observe; no server Create, Write or Delete.</Description1>
+    <ObjectID>31031</ObjectID>
+    <ObjectURN>urn:oma:lwm2m:x:31031</ObjectURN>
+    <LWM2MVersion>1.1</LWM2MVersion>
+    <ObjectVersion>1.0</ObjectVersion>
+    <MultipleInstances>Multiple</MultipleInstances>
+    <Mandatory>Optional</Mandatory>
+    <Resources>
+      <Item ID="0">
+        <Name>Sequence</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..9223372036854775807</RangeEnumeration>
+        <Units />
+        <Description>Boot-local increasing sequence; 0 empty. Slot is (sequence-1) modulo 16.</Description>
+      </Item>
+      <Item ID="1">
+        <Name>Code</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..65535</RangeEnumeration>
+        <Units />
+        <Description>Category-scoped stable code. 0 empty; geofence category uses 1 enter and 2 exit. Other categories define their own codes.</Description>
+      </Item>
+      <Item ID="2">
+        <Name>Timestamp</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration />
+        <Units>s</Units>
+        <Description>Seconds interpreted using Time Basis resource 9: unknown=0, UTC&gt;0 or uptime&gt;=0. Empty slots use 0.</Description>
+      </Item>
+      <Item ID="3">
+        <Name>Source</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Objlnk</Type>
+        <RangeEnumeration />
+        <Units />
+        <Description>Optional source object and instance; meaningful only when Has Source resource 10 is true. Otherwise 65535:65535. May reference any object, or outlive a deleted instance.</Description>
+      </Item>
+      <Item ID="4">
+        <Name>State</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration />
+        <Units />
+        <Description>Producer-specific resulting state or value; 0 may mean unspecified. Geofence uses 0 outside and 1 inside.</Description>
+      </Item>
+      <Item ID="5">
+        <Name>Payload</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>String</Type>
+        <RangeEnumeration>0..127 bytes</RangeEnumeration>
+        <Units />
+        <Description>UTF-8 text, 0..127 bytes, no embedded NUL. Schema is determined by Category and Code; JSON is allowed but not required.</Description>
+      </Item>
+      <Item ID="6">
+        <Name>Overwritten Count</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..9223372036854775807</RangeEnumeration>
+        <Units />
+        <Description>Global boot-local count of events evicted from this ring. Same value on each slot; no delivery acknowledgement implied.</Description>
+      </Item>
+      <Item ID="7">
+        <Name>Category</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>String</Type>
+        <RangeEnumeration>1..31 bytes</RangeEnumeration>
+        <Units />
+        <Description>Stable event namespace, e.g. geofence, system or power. Tokens follow [a-z][a-z0-9_.-]*. Empty slot has empty category.</Description>
+      </Item>
+      <Item ID="8">
+        <Name>Producer</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>String</Type>
+        <RangeEnumeration>1..31 bytes</RangeEnumeration>
+        <Units />
+        <Description>Publishing module identity, independent of optional LwM2M source; same token syntax as Category. Empty slot has empty producer.</Description>
+      </Item>
+      <Item ID="9">
+        <Name>Time Basis</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..2</RangeEnumeration>
+        <Units />
+        <Description>0 unknown (timestamp=0); 1 UTC seconds (&gt;0); 2 boot uptime seconds (&gt;=0).</Description>
+      </Item>
+      <Item ID="10">
+        <Name>Has Source</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Boolean</Type>
+        <RangeEnumeration />
+        <Units />
+        <Description>True when resource 3 identifies an optional LwM2M source; false means no object association.</Description>
+      </Item>
+    </Resources>
+    <Description2>Project-local vendor identifier; OMNA allocation is not asserted. See docs/GEOFENCE.md.</Description2>
+  </Object>
+</LWM2M>

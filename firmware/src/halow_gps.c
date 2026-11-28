@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #if defined(CONFIG_EZ_DEV54_UART_GPS)
 #include "halow_gps.h"
+#include "geofence.h"
 #include "gps_hw.h"
 #include "gps_nmea.h"
 #include "gps_diagnostics.h"
@@ -93,6 +94,7 @@ int halow_gps_step(lwm2m_context_t *ctx, bool allow)
                 if (parsed && state == ACQUIRING) {
                     gps_acquisition_diagnostics.fixed_ms = (uint32_t)k_uptime_get();
                     fix = next; valid = true; fix_at = k_uptime_get(); ++fixes;
+                    geofence_update(ctx, fix.latitude, fix.longitude, fix.timestamp);
                     if (!first_fix_seen) {
                         first_fix_seen = true;
                         keep_powered_until = fix_at + 60000;

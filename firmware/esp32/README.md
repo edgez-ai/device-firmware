@@ -211,3 +211,9 @@ The existing five-second USER hold still clears saved Wi-Fi after release.
 Before WNM or unprovisioned standby, an off frame clears the LED's latched
 color. WNM deep sleep also holds GPIO19 low; wake releases the hold before
 reinitializing the LED. LED state is volatile and resets to off on reboot.
+
+## Geofence and device events
+
+Independent multi-instance Geofence (31030) supports circle, rectangle/square
+and polygon definitions; Device Event (31031) exposes generic device event history.
+See the [model, persistence and platform input details](../../docs/GEOFENCE.md).

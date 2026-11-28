@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "dev01_led.h"
+#include "geofence.h"
+#include "device_event.h"
 #include "dev01_observe.h"
 #include "dev01.h"
 #include "dev01_diag.h"
@@ -197,7 +199,7 @@ static void client_task(void *arg) {
     lwm2m_object_t *objects[] = {
         get_security_object(1, uri, NULL, NULL, 0, false),
         get_server_object(1, "U", 300, false), &device, &hardware,
-        dev01_diag_object(), dev01_sleep_object(), dev01_led_object()};
+        dev01_diag_object(), dev01_sleep_object(), dev01_led_object(), &geofence_object, &device_event_object};
     lwm2m_context_t *context = lwm2m_init(&session);
     bool ready =
         context && objects[0] && objects[1] &&
@@ -252,6 +254,9 @@ static void client_task(void *arg) {
   }
 }
 void dev01_lwm2m_start(void) {
+  if (geofence_platform_init()) {
+    ESP_LOGE("ez_dev01_lwm2m", "Geofence storage load failed; definitions unavailable");
+  }
   dev01_diag_start();
   if (xTaskCreate(client_task, "lwm2m", 8192, NULL, 4, NULL) != pdPASS)
     abort();
