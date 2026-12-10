@@ -35,6 +35,43 @@ MAC fields are redacted. See the HC33 experiment README for the receiver and
 portable parser tests. No device backup is needed for subsequent tests in
 this session; existing verified rollback images are reused.
 
+## AP/STA IP milestone: correct SAP selection
+
+The shared debug entry now selects the **actual Morse AP device API** instead
+of assuming `net_if_get_wifi_sap()` distinguishes roles. In this Zephyr 4.4
+build `CONFIG_WIFI_NM=n`: that helper returns the first Wi-Fi interface (STA).
+The radio AP request still succeeded through the shared PHY, which hid the
+wrong netif selection. The initial bench consequently configured 10.88.0.1
+on STA while received ARP requests entered the separate, unaddressed AP netif.
+
+Read-only native-state inspection and temporary hardware breakpoints confirmed
+a valid HC33 ARP request (10.88.0.2 asking for 10.88.0.1) reached the AP RX,
+Ethernet and ARP layers. The actual AP IPv4 context was empty. Breakpoints
+were removed and the CPU resumed after each bounded capture. This supersedes
+the earlier guesses about missing carrier or a broken native RF data path.
+
+The debug bench now assigns its transient IPv4 address to the driver-identified
+AP, provisions IPv4 state for both native interfaces, and ensures that AP netif
+is ready. The original AP-only default is not given these test addresses.
+The HC33 `HC33_STA_PING` application supplies 10.88.0.2 without NVS writes.
+
+Hardware results, with the same nRF boot and fixed channel:
+
+| HC33 fresh-reset window | Association | ICMP replies | Received AP Beacons | DTIM period |
+| --- | --- | ---: | ---: | ---: |
+| Before Mesh START | PASS | 8/8 | 40 | 10 |
+| After Mesh START | PASS | 8/8 | 40 | 10 |
+| Second reset during active Mesh | PASS | 8/8 | 40 | 10 |
+
+Native logs show actual ARP (0x0806) and IPv4 (0x0800) responses leaving the
+AP TX path. Mesh management transmission remained active during the last
+two windows; this is a basic concurrent IP gate, not a long-duration throughput
+or forwarding claim. Settings/factory readback matched the existing reference.
+Local evidence is `artifacts/ap-mesh-apsta-20261210/ip-real-ap-phases.json`
+and its matched UART/RTT/image files. Both builds and portable policy/parser
+checks passed. The next gate switches HC33 to the source-built Mesh peer;
+this IP milestone does not claim MPM peering or secure Mesh forwarding.
+
 ## AP/STA reconnect milestone: explicit same-channel configuration
 
 After creating a firmware Mesh VIF, the shared backend now reapplies the

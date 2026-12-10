@@ -8,6 +8,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/net/net_if.h>
 #include "edgez_umac_mesh_runtime.h"
 #include "shared_mesh.h"
 #include "shared_policy.h"
@@ -154,6 +155,11 @@ int shared_mesh_run(void)
                 mmwlan_edgez_beacon_debug(2),(int)atomic_get(&restarts));
             extern unsigned mmwlan_edgez_ap_rx_detail(unsigned field);
             LOG_INF("stage=RX AP_owned=%u AP_redirected=%u",mmwlan_edgez_ap_rx_detail(0),mmwlan_edgez_ap_rx_detail(1));
+            extern struct net_if *shared_ap_iface(void);
+            struct net_if *apif=shared_ap_iface();
+            static const uint8_t test_sta[6]={2,0,0x45,0xa4,0x5a,0x2c};
+            struct mmwlan_ap_sta_status sta={0};int sta_rc=mmwlan_ap_get_sta_status(test_sta,&sta);
+            LOG_INF("stage=IP up=%d carrier=%d dormant=%d STA_rc=%d state=%u",net_if_is_up(apif),net_if_is_carrier_ok(apif),net_if_is_dormant(apif),sta_rc,sta.state);
             LOG_DBG("peering transitions=%u operation_failures=%u; forwarding unavailable",runtime.peering_manager.transitions,runtime.peering_manager.operation_failures);
             summary=now+10000;
         }

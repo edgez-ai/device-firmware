@@ -219,3 +219,10 @@ STOP, despite successful association. AP IPv4 interface allocation/readiness
 was initially missing in the bench and has been added in the nRF diagnostic
 configuration. Further native datapath diagnosis is required; no IP PASS is
 claimed by this build checkpoint.
+
+Follow-up IP gate passed after correcting the nRF bench's AP netif selection:
+with Wi-Fi NM disabled, the generic SAP lookup had selected STA. In one nRF
+boot, HC33 reset/associated before Mesh START and twice during active Mesh;
+all three windows received eight of eight ICMP replies and 40 DTIM-period-10
+Beacons each. See the latest milestone in `docs/AP-MESH-SHARED-DEBUG.md`.
+The earlier failed IP measurements above are historical, not the current gate.

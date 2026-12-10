@@ -8,6 +8,11 @@ set(DTC_OVERLAY_FILE "${FIRMWARE_ROOT}/zephyr/boards/edgez_nrf54l15_fgh200m_rada
 if(EXISTS "$ENV{AP_MESH_ZEPHYR_ROOT}/scripts/build/gen_kobject_list.py")
  set(GEN_KOBJECT_LIST "$ENV{AP_MESH_ZEPHYR_ROOT}/scripts/build/gen_kobject_list.py" CACHE FILEPATH "Zephyr Python object generator" FORCE)
 endif()
+if("$ENV{AP_MESH_SHARED_DEBUG}" STREQUAL "1")
+ # Native STA and AP each allocate IPv4 interface state, even in this AP bench.
+ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/shared_ipv4.conf" "CONFIG_NET_IF_MAX_IPV4_COUNT=2\n")
+ list(APPEND EXTRA_CONF_FILE "${CMAKE_CURRENT_BINARY_DIR}/shared_ipv4.conf")
+endif()
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(ap_mesh_us915)
 set(SDK "${MORSE_MODULE}/submodules/mm-iot-sdk")
@@ -49,6 +54,27 @@ if("$ENV{AP_MESH_SHARED_DEBUG}" STREQUAL "1")
    "${CMAKE_CURRENT_LIST_DIR}/../src/shared_policy.h")
 endif()
 if("$ENV{AP_MESH_SHARED_DEBUG}" STREQUAL "1")
+ # Bounded bench: expose native port gating and Ethernet handoff decisions.
+ set(DATA_SOURCE "${SDK}/framework/morselib/src/umac/datapath/umac_datapath.c")
+ file(READ "${DATA_SOURCE}" DATA_CONTENT)
+ set(LLC_DUMP [=[MMLOG_DUMP_INF("Unable to find matching LLC/SNAP in buffer:\n    ",
+                       header,
+                       sizeof(snap_802_1h));]=])
+ string(FIND "${DATA_CONTENT}" "${LLC_DUMP}" LLC_OFFSET)
+ if(LLC_OFFSET EQUAL -1)
+  message(FATAL_ERROR "Native LLC diagnostic signature changed")
+ endif()
+ string(REPLACE "${LLC_DUMP}" "MMLOG_INF(\"LLC mismatch header=%02x:%02x:%02x:%02x:%02x:%02x\\n\",header[0],header[1],header[2],header[3],header[4],header[5]);" DATA_CONTENT "${DATA_CONTENT}")
+ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_datapath.c" "${DATA_CONTENT}")
+ get_target_property(DATA_SOURCES morselib SOURCES)
+ list(REMOVE_ITEM DATA_SOURCES "${DATA_SOURCE}")
+ set_property(TARGET morselib PROPERTY SOURCES "${DATA_SOURCES};${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_datapath.c")
+ target_include_directories(morselib PRIVATE "${SDK}/framework/morselib/src/umac/datapath")
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DATA_SOURCE}")
+ set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_datapath.c"
+  "${SDK}/framework/morselib/src/umac/datapath/umac_datapath_ap.c"
+  "${SDK}/framework/morselib/src/umac/ap/umac_ap.c"
+  TARGET_DIRECTORY morselib APPEND PROPERTY COMPILE_DEFINITIONS MMLOG_LEVEL_OVRD=6)
  set(VIF_SOURCE "${SDK}/framework/morselib/src/umac/interface/umac_interface.c")
  file(READ "${VIF_SOURCE}" VIF_CONTENT)
  string(REPLACE "MMLOG_WRN(\"Failed to get data for vif_id %u, vif %u\\n\", vif_id, vif);"

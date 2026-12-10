@@ -18,6 +18,20 @@ static void edgez_log(void *ctx, enum edgez_diagnostic_level level,
     else if (level == EDGEZ_DIAGNOSTIC_WARNING) LOG_WRN("EdgeZ[%s] %s", component, message);
     else LOG_DBG("EdgeZ[%s] %s", component, message);
 }
+#if defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
+extern const struct net_wifi_mgmt_offload morsemicro_net_mgmt_ap_ops;
+static void find_ap_iface(struct net_if *iface,void *ctx)
+{
+    /* With CONFIG_WIFI_NM=n, Zephyr's generic SAP helper returns the first
+     * Wi-Fi interface (STA). Match the driver's actual AP API instead. */
+    if(net_if_get_device(iface)->api==&morsemicro_net_mgmt_ap_ops)
+        *(struct net_if **)ctx=iface;
+}
+struct net_if *shared_ap_iface(void)
+{
+    struct net_if *iface=NULL;net_if_foreach(find_ap_iface,&iface);return iface;
+}
+#endif
 extern int mmwlan_edgez_beacon_debug(unsigned int field);
 extern int mmwlan_edgez_ap_timing(unsigned int field);
 static void beacon_state(const char *phase)
@@ -40,7 +54,11 @@ int main(void)
     edgez_diagnostics_set_sink(edgez_log, NULL);
     edgez_diagnostics_set_level(EDGEZ_DIAGNOSTIC_DEBUG);
     edgez_diagnostics_log(EDGEZ_DIAGNOSTIC_INFO, "source", "Source core diagnostics enabled; shared RF runtime not yet attached");
+#if defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
+    struct net_if *ap = shared_ap_iface();
+#else
     struct net_if *ap = net_if_get_wifi_sap();
+#endif
     if (!ap) { LOG_ERR("No AP interface"); return -1; }
     uint8_t bandwidth = 1;
     int rc = net_mgmt(NET_REQUEST_MORSEMICRO_S1G_BANDWIDTH, ap, &bandwidth, sizeof(bandwidth));
@@ -61,6 +79,26 @@ int main(void)
     rc = net_mgmt(NET_REQUEST_WIFI_AP_ENABLE, ap, &params, sizeof(params));
     LOG_INF("AP enable result=%d", rc);
     if (rc) return rc;
+#if defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
+    /* Isolated bench address: no DHCP server or persistent configuration. */
+    struct net_in_addr address,mask;
+    if(net_addr_pton(NET_AF_INET,"10.88.0.1",&address) ||
+       net_addr_pton(NET_AF_INET,"255.255.255.0",&mask))return -1;
+    if(!net_if_ipv4_addr_add(ap,&address,NET_ADDR_MANUAL,0) ||
+       !net_if_ipv4_set_netmask_by_addr(ap,&address,&mask)) {
+        LOG_ERR("AP bench IPv4 allocation/netmask failed; Mesh gate not started");
+        return -1;
+    }
+    LOG_INF("AP IPv4 pre-netif up=%d carrier=%d dormant=%d",net_if_is_up(ap),net_if_is_carrier_ok(ap),net_if_is_dormant(ap));
+    /* Radio AP enable and Zephyr interface readiness are separate. Bring the
+     * verified AP's bench netif up before starting the IP gate. */
+    net_if_dormant_off(ap);
+    if(!net_if_is_up(ap)) {
+        rc=net_if_up(ap);
+        if(rc){LOG_ERR("AP bench net_if_up failed: %d",rc);return rc;}
+    }
+    LOG_INF("AP bench IPv4=10.88.0.1/24; ICMP data-path gate");
+#endif
 #if defined(AP_MESH_PREALLOCATE) && AP_MESH_PREALLOCATE
     rc = mmwlan_edgez_probe_stage(6);
     LOG_INF("Pre-AP Mesh host handoff rc=%d", rc);
