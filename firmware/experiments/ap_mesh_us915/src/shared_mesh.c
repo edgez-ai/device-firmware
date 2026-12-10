@@ -137,9 +137,13 @@ int shared_mesh_run(void)
             for(unsigned i=0;i<EDGEZ_MESH_CANDIDATE_CAPACITY;i++)neighbors+=runtime.candidates.entries[i].valid;
             for(unsigned i=0;i<EDGEZ_UMAC_MAX_PEERS;i++)established+=runtime.peering_manager.slots[i].in_use &&
                 runtime.peering_manager.slots[i].peering.state==EDGEZ_PEERING_ESTABLISHED;
-            LOG_INF("stage=summary neighbors=%u peers_allocated=%u established=%u rx=%u tx_queue=%u tx_status=%u tx_fail=%u drop=%d restart=%d data=%u AP_enabled=%d AP_queue=%d",
-                neighbors,(unsigned)edgez_umac_peer_count(&runtime.umac),established,rx_count,tx_queued,tx_count,tx_failed,(int)atomic_get(&dropped),
-                (int)atomic_get(&restarts),data_count,mmwlan_edgez_beacon_debug(0),mmwlan_edgez_beacon_debug(2));
+            LOG_INF("stage=mesh neighbors=%u allocated=%u established=%u rx=%u data=%u",
+                neighbors,(unsigned)edgez_umac_peer_count(&runtime.umac),established,rx_count,data_count);
+            LOG_INF("stage=tx queued=%u complete=%u failed=%u dropped=%d",
+                tx_queued,tx_count,tx_failed,(int)atomic_get(&dropped));
+            LOG_INF("stage=AP enabled=%d vif=%d queued=%d restarts=%d",
+                mmwlan_edgez_beacon_debug(0),mmwlan_edgez_beacon_debug(1),
+                mmwlan_edgez_beacon_debug(2),(int)atomic_get(&restarts));
             LOG_DBG("peering transitions=%u operation_failures=%u; forwarding unavailable",runtime.peering_manager.transitions,runtime.peering_manager.operation_failures);
             summary=now+10000;
         }
