@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "mesh_repository": "edgez-ai/edgez-halow-mesh",
+  "mesh_revision": "c216b88cf25191fb4c8e9e6b5b05e3ae5a741ff9",
+  "protocol_header": "firmware/experiments/include/halow_power_test.h",
+  "targets": {
+    "nrf54": {
+      "project": "firmware/experiments/ap_mesh_us915",
+      "environment": "ap-dtim10-udp-power-us915",
+      "build": "artifacts/ap-mesh-us915/build/ap-dtim10-udp-power-us915",
+      "files": {"firmware.hex": "firmware.hex", "firmware.elf": "firmware.elf", "zephyr/.config": "zephyr.config"}
+    },
+    "hc33": {
+      "project": "firmware/experiments/hc33_ap_mesh_probe",
+      "environment": "hc33-probe",
+      "build": "artifacts/hc33-ap-mesh-probe/build/hc33-probe",
+      "files": {"hc33_ap_mesh_probe.bin": "application.bin", "hc33_ap_mesh_probe.elf": "application.elf", "config/sdkconfig.json": "sdkconfig.json"}
+    }
+  }
+}

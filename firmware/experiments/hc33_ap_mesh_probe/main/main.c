@@ -9,6 +9,7 @@
 #include "mmwlan.h"
 #include "nvs_flash.h"
 #include "udp_power.h"
+#include "pair_build.h"
 static const char *tag = "hc33_probe";
 static const char ap_name[] = "EZ-AP-MESH-TEST";
 static SemaphoreHandle_t scanned, associated;
@@ -73,6 +74,7 @@ static void sta_status(enum mmwlan_sta_state state)
 }
 void app_main(void)
 {
+    ESP_LOGI(tag, "PAIR hc33 revision=%s protocol=%s", EZ_PAIR_REVISION, EZ_PAIR_PROTOCOL);
     ESP_LOGI(tag, "HC33 AP probe; US915; Bluetooth disabled; no provisioning/NVS writes");
     ESP_ERROR_CHECK(nvs_flash_init()); /* Never erase persisted data on errors. */
     ESP_ERROR_CHECK(esp_event_loop_create_default());

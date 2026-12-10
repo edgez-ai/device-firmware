@@ -9,6 +9,7 @@
 #include "morsemicro_mgmt.h"
 #include "edgez_diagnostics.h"
 #include "edgez_mesh_beacon.h"
+#include "pair_build.h"
 LOG_MODULE_REGISTER(ap_mesh_test, LOG_LEVEL_DBG);
 static void edgez_log(void *ctx, enum edgez_diagnostic_level level,
                       const char *component, const char *message)
@@ -30,6 +31,7 @@ extern int mmwlan_edgez_probe_mesh_vif(uint16_t *vif);
 extern int mmwlan_edgez_probe_detail(unsigned int field);
 int main(void)
 {
+    LOG_INF("PAIR nrf54 revision=%s protocol=%s", EZ_PAIR_REVISION, EZ_PAIR_PROTOCOL);
     edgez_diagnostics_set_sink(edgez_log, NULL);
     edgez_diagnostics_set_level(EDGEZ_DIAGNOSTIC_DEBUG);
     edgez_diagnostics_log(EDGEZ_DIAGNOSTIC_INFO, "source", "Source core diagnostics enabled; shared RF runtime not yet attached");
