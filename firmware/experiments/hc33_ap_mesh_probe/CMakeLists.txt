@@ -1,6 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.16)
+option(HC33_MESH_PEER "Open Mesh peer using the source RF-only adapter" OFF)
+option(HC33_STA_PING "Bounded static-IP ping after native STA association" OFF)
 option(HC33_DUAL_BEACON_OBSERVER "Passive raw AP and Mesh Beacon observer" OFF)
+if((HC33_MESH_PEER AND (HC33_STA_PING OR HC33_DUAL_BEACON_OBSERVER)) OR
+   (HC33_STA_PING AND HC33_DUAL_BEACON_OBSERVER))
+ message(FATAL_ERROR "Mesh peer, STA ping and raw observer are separate applications")
+endif()
 get_filename_component(FIRMWARE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/platforms")
 if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/platforms/esp-halow")

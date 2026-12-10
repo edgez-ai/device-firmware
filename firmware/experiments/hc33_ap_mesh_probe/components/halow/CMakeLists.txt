@@ -3,8 +3,22 @@
 get_filename_component(FIRMWARE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 get_filename_component(TEST_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 set(HALOW_ROOT "${TEST_ROOT}/platforms/esp-halow/halow")
+if(HC33_MESH_PEER)
+ # Select the existing RF-only source boundary, not the native STA UMAC.
+ # No Kconfig/NVS production Mesh identity is loaded by the test application.
+ set(CONFIG_DAB_RAW_RF_TEST ON)
+ set(CONFIG_HALOW_MESH_MODE ON)
+ if(NOT DEFINED ENV{EDGEZ_HALOW_MESH_SOURCE_ROOT} OR
+    "$ENV{EDGEZ_HALOW_MESH_SOURCE_ROOT}" STREQUAL "")
+  message(FATAL_ERROR "HC33 Mesh peer requires EDGEZ_HALOW_MESH_SOURCE_ROOT")
+ endif()
+endif()
 file(READ "${HALOW_ROOT}/CMakeLists.txt" CONTENT)
+if(NOT HC33_MESH_PEER)
 string(REPLACE "set(src)" "set(src \"${HALOW_ROOT}/mmhalow.c\")" CONTENT "${CONTENT}")
+else()
+ string(REPLACE "\${MM_IOT_EDGEZ_ESP_IDF_SOURCES}" "" CONTENT "${CONTENT}")
+endif()
 string(REPLACE "set(inc)" "set(inc \"${HALOW_ROOT}\")" CONTENT "${CONTENT}")
 string(REPLACE "\${CMAKE_CURRENT_LIST_DIR}" "${HALOW_ROOT}" CONTENT "${CONTENT}")
 string(REPLACE "add_subdirectory(components)" "add_subdirectory(\"${HALOW_ROOT}/components\" \"${CMAKE_CURRENT_BINARY_DIR}/vendor_components\")" CONTENT "${CONTENT}")
@@ -12,6 +26,18 @@ string(REPLACE "add_subdirectory(components)" "add_subdirectory(\"${HALOW_ROOT}/
 string(REPLACE "edgez_mesh_sae mmpktmem shims mmutils morselib regdb" "mmpktmem shims mmutils morselib regdb" CONTENT "${CONTENT}")
 string(REPLACE "target_link_libraries(\${COMPONENT_TARGET} PUBLIC\n            edgez_halow_mesh_platform)" "# No private Mesh platform in this native-STA probe." CONTENT "${CONTENT}")
 cmake_language(EVAL CODE "${CONTENT}")
+if(HC33_MESH_PEER AND NOT CMAKE_SCRIPT_MODE_FILE)
+ # Raw-RF mode omits regdb by default; this test deliberately validates US915.
+ set(MM_IOT_SDK "${HALOW_ROOT}/components/mm-iot-sdk")
+ set(EDGEZ_RF_ONLY_MODE ON)
+ add_subdirectory("${HALOW_ROOT}/components/regdb" "${CMAKE_CURRENT_BINARY_DIR}/peer_regdb")
+ target_link_libraries(${COMPONENT_LIB} PUBLIC regdb)
+ target_link_libraries(edgez_umac_runtime PRIVATE regdb)
+ # The SPI shim selects the MM6108 chip descriptor from the RF boundary.
+ target_link_libraries(shims PUBLIC morse_rf_boundary)
+ target_link_libraries(morse_rf_boundary PUBLIC shims mmpktmem)
+endif()
+
 if(NOT CMAKE_SCRIPT_MODE_FILE AND TARGET mmhostap)
     # Keep the vendor AES helper separate from ESP-IDF's 2.4 GHz supplicant.
     target_compile_definitions(mmhostap PRIVATE aes_unwrap=hc33_probe_aes_unwrap)

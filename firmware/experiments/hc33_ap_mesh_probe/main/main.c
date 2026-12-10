@@ -8,6 +8,34 @@
 #include "mmhalow.h"
 #include "mmwlan.h"
 #include "nvs_flash.h"
+#if defined(HC33_STA_PING) && HC33_STA_PING
+#include "ping/ping_sock.h"
+#include "lwip/ip_addr.h"
+static SemaphoreHandle_t ping_done;
+static void ping_end(esp_ping_handle_t handle,void *arg)
+{
+    uint32_t sent=0,received=0;
+    esp_ping_get_profile(handle,ESP_PING_PROF_REQUEST,&sent,sizeof(sent));
+    esp_ping_get_profile(handle,ESP_PING_PROF_REPLY,&received,sizeof(received));
+    ESP_LOGI("hc33_probe","IP PING sent=%lu received=%lu result=%s",
+             (unsigned long)sent,(unsigned long)received,sent==8&&received==8?"PASS":"FAIL");
+    xSemaphoreGive(ping_done);
+}
+static void ping_ap(esp_netif_t *netif)
+{
+    ping_done=xSemaphoreCreateBinary();if(!ping_done)return;
+    esp_ping_config_t cfg=ESP_PING_DEFAULT_CONFIG();
+    IP_ADDR4(&cfg.target_addr,10,88,0,1);cfg.count=8;cfg.interval_ms=250;cfg.timeout_ms=1000;
+    cfg.interface=esp_netif_get_netif_impl_index(netif);
+    esp_ping_callbacks_t cb={.on_ping_end=ping_end};esp_ping_handle_t session=NULL;
+    int rc=esp_ping_new_session(&cfg,&cb,&session);
+    if(!rc)rc=esp_ping_start(session);
+    if(rc || xSemaphoreTake(ping_done,pdMS_TO_TICKS(15000))!=pdTRUE)
+        ESP_LOGE("hc33_probe","IP PING failed or timed out: %d",rc);
+    if(session){esp_ping_stop(session);esp_ping_delete_session(session);}
+    vSemaphoreDelete(ping_done);
+}
+#endif
 static const char *tag = "hc33_probe";
 static const char ap_name[] = "EZ-AP-MESH-TEST";
 static SemaphoreHandle_t scanned, associated;
@@ -81,6 +109,14 @@ void app_main(void)
     int rc = mmhalow_init(NULL);
     ESP_LOGI(tag, "Native HaLow init result=%d", rc);
     if (rc) return;
+#if defined(HC33_STA_PING) && HC33_STA_PING
+    esp_netif_t *netif=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if(!netif){ESP_LOGE(tag,"HaLow netif missing");return;}
+    int dhcp=esp_netif_dhcpc_stop(netif);
+    if(dhcp!=ESP_OK && dhcp!=ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED){ESP_LOGE(tag,"DHCP stop failed: %d",dhcp);return;}
+    esp_netif_ip_info_t ip={0};IP4_ADDR(&ip.ip,10,88,0,2);IP4_ADDR(&ip.gw,10,88,0,1);IP4_ADDR(&ip.netmask,255,255,255,0);
+    ESP_ERROR_CHECK(esp_netif_set_ip_info(netif,&ip));
+#endif
     struct mmhalow_scan_args args = { .complete_cb=scan_done, .rx_cb=scan_rx };
     rc = mmhalow_scan(&args);
     if (rc || xSemaphoreTake(scanned,pdMS_TO_TICKS(20000)) != pdTRUE) {
@@ -97,4 +133,7 @@ void app_main(void)
         mmwlan_sta_disable(); return;
     }
     ESP_LOGI(tag,"AP ASSOCIATION PASS; DHCP/IP traffic and Mesh peering are separate checks");
+#if defined(HC33_STA_PING) && HC33_STA_PING
+    ping_ap(netif);
+#endif
 }

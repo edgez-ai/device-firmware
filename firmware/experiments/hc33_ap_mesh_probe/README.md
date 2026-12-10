@@ -1,5 +1,41 @@
 # HC33 peer for the nRF54 AP/Mesh experiment
 
+## Explicit STA/IP and Mesh peer applications
+
+All three additional CMake switches are OFF by default and mutually exclusive.
+`HC33_STA_PING=ON` retains native scan/association, uses transient
+10.88.0.2/24 on the HaLow netif, and sends eight ICMP requests to 10.88.0.1.
+A PASS requires eight replies. The nRF shared debug configuration supplies
+the test address and sufficient IPv4 interface state. This is a separate
+data-path gate; association and DTIM reception do not imply its success.
+
+`HC33_MESH_PEER=ON` selects a source-built RF-only backend, without the native
+STA UMAC or production provisioning service. Set
+`EDGEZ_HALOW_MESH_SOURCE_ROOT` to the editable Mesh checkout. It explicitly
+uses open `EZ-MESH-TEST`, US 914.5 MHz/1 MHz, 100 TU and DTIM10. It does not
+load production Mesh credentials or write NVS. A copied, bounded event queue
+serializes RX/status events and timers in the application task. Software
+management Beacons preserve the same open-auth/no-forwarding normalization
+as the nRF diagnostic sender. A real established count requires received
+Mesh discovery and MPM exchange; no firmware command ACK is a peering pass.
+The peer stops after 180 seconds or a hardware-restart event.
+
+Example configure (use the ESP-IDF environment described below):
+
+```sh
+export EDGEZ_HALOW_MESH_SOURCE_ROOT=/path/to/edgez-halow-mesh
+cmake -DHC33_MESH_PEER=ON -DHC33_STA_PING=OFF \
+  -DHC33_DUAL_BEACON_OBSERVER=OFF \
+  -S firmware/experiments/hc33_ap_mesh_probe \
+  -B artifacts/hc33-ap-mesh-probe/build/hc33-probe
+```
+
+This test wrapper supplies the RF boundary's SPI/pool/shim link dependencies
+and links the real regulatory database. No vendor checkout is edited.
+Only the existing HC33 application slot is programmed, with the original
+STA observer image retained for rollback. These applications are test tools,
+not a claim that IP or cross-node Mesh peering has passed hardware validation.
+
 ## Raw AP + Mesh Beacon receiver
 
 The independent receiver is selected with the ESP-IDF CMake cache option
@@ -169,3 +205,17 @@ PS-Poll at the STA's listen interval instead of following TIM. The current
 AP's acceptance of such a request has not been tested. The earlier summary
 mentioning only Listen Interval omitted this additional negotiation path.
 Neither non-TIM nor WNM/TWT was enabled during either Beacon capture.
+
+Build checkpoint for the additional applications: native STA/ping and RF-only
+Mesh peer both compile and link locally. The RF-only MM6108 SPI shim, packet
+pool and radio boundary have explicit static-library dependencies; no native
+STA UMAC is linked into that peer. The received-Beacon parser is also available
+in the peer event queue, so any AP/Mesh frames it actually receives are counted
+separately. Mesh-VIF filtering may omit foreign AP frames; a zero AP count is
+not evidence of no AP transmission. Peering remains unverified until deployed.
+
+The initial IP gate currently fails both during Mesh activity and after Mesh
+STOP, despite successful association. AP IPv4 interface allocation/readiness
+was initially missing in the bench and has been added in the nRF diagnostic
+configuration. Further native datapath diagnosis is required; no IP PASS is
+claimed by this build checkpoint.
