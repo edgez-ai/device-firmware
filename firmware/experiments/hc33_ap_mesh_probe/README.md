@@ -1,5 +1,53 @@
 # HC33 peer for the nRF54 AP/Mesh experiment
 
+## Raw AP + Mesh Beacon receiver
+
+The independent receiver is selected with the ESP-IDF CMake cache option
+`HC33_DUAL_BEACON_OBSERVER=ON` (default OFF). It creates a firmware monitor VIF
+using the same ADD_INTERFACE monitor type used by the OpenWrt Morse driver,
+holds US 914.5 MHz / 1 MHz, disables chip PS, and enables a receive scan filter.
+It does not start a scan job, hop channels, transmit probes or associate.
+
+The test component creates local driver/UMAC source copies. It taps received
+802.11 frames before native STA/BSSID filtering, copies them to a bounded
+queue, and releases native packets exactly once. It accepts both normal
+management Beacons and S1G extension/short Beacons, including optional next
+TBTT, CSSID and ANO fields. AP TIM values come from received IE bytes. Mesh
+identification separately reports source-address and Mesh-ID matches, so an
+ordinary infrastructure scan is not used to infer missing Mesh Beacons.
+
+Against an existing configured ESP-IDF build, use the toolchain/Python setup
+from the build workaround below, then:
+
+```sh
+cmake -DHC33_DUAL_BEACON_OBSERVER=ON \
+  -S firmware/experiments/hc33_ap_mesh_probe \
+  -B artifacts/hc33-ap-mesh-probe/build/hc33-probe
+ninja -C artifacts/hc33-ap-mesh-probe/build/hc33-probe hc33_ap_mesh_probe.elf
+python3 tests/test_hc33_dual_beacon.py
+```
+
+Convert the ELF using the documented ESP32-S3/DIO/80-MHz/16-MB settings. Only
+the existing application slot at `0x10000` is programmed. Reuse the known STA
+observer image for rollback. To build the normal STA observer again, explicitly
+configure `HC33_DUAL_BEACON_OBSERVER=OFF`; do not leave a reused cache ON.
+The original `main/main.c` scan/association observer remains unchanged.
+
+Raw capture is bounded to 180 seconds, 32 queued frames and 40 detailed records
+per target role, with two redacted frame samples per role. Counters separate
+CRC, parsing, channel and queue-drop errors. No data-frame payloads or unknown
+network identifiers are dumped. The raw mode is a receive experiment; it does
+not itself establish STA association or Mesh peering.
+
+Hardware milestone: with monitor initialization returning API/firmware 0,
+AP-only calibration received 198 S1G AP Beacons with DTIM period 10 and zero
+errors. During the nRF54 Mesh runtime a last periodic snapshot reported 1079
+AP S1G Beacons and 1034 legacy Mesh Beacons simultaneously; all 1079 AP TIMs
+advertised period 10. Forty detailed AP samples retained valid count cycling.
+After Mesh STOP/removal, AP reception continued and Mesh reception stopped.
+Raw logs and samples remain local; see `docs/AP-MESH-SHARED-DEBUG.md` for the
+separate historical scan/association failures and current scope.
+
 Native HaLow scan and open-AP association probe, Bluetooth disabled. This first
 stage is not a Mesh peering test and does not infer a missing mesh from a native
 station scan. Target AP: EZ-AP-MESH-TEST, US domain. Use only in the user-confirmed

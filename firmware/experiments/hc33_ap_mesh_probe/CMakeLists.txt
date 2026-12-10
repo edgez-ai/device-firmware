@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.16)
+option(HC33_DUAL_BEACON_OBSERVER "Passive raw AP and Mesh Beacon observer" OFF)
 get_filename_component(FIRMWARE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/platforms")
 if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/platforms/esp-halow")

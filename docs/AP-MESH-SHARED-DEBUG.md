@@ -1,5 +1,40 @@
 # nRF54 shared-radio Mesh debug experiment
 
+## Updated air evidence: both Beacons are received
+
+The HC33 raw-monitor milestone below **supersedes the earlier inference that
+the AP stopped transmitting**. Native STA scan/association failed, but that
+did not establish absence of AP Beacons. A calibrated, same-channel raw
+receiver now independently receives both AP and Mesh Beacons together.
+
+Using nRF54 sender checkpoint `79125d3` and the isolated HC33 raw observer,
+914.5 MHz / 1 MHz was held throughout. HC33 monitor creation returned API and
+raw firmware status 0 (VIF 1). Last periodic receiver snapshots were:
+
+| Window | AP S1G Beacons | Mesh legacy Beacons | AP TIM period-10 frames |
+| --- | ---: | ---: | ---: |
+| Before Mesh runtime | 101 | 0 | 101 |
+| During active Mesh runtime | 1079 | 1034 | 1079 |
+| After successful Mesh STOP/removal | 197 | 0 | 197 |
+
+These are cumulative **periodic snapshots**, not complete-window totals or
+peer counts. All windows had zero reported CRC, parser, channel or queue-drop
+errors. Forty detailed AP samples in each window advertised period 10 with
+valid modulo-10 counts. AP frames matched both the expected AP source and
+SSID; Mesh frames matched both the distinct Mesh source and Mesh ID. AP
+Beacons were S1G extension frames (`0x001c`); current software Mesh Beacons
+were legacy management frames (`0x0080`). The latter confirms reception of
+the diagnostic frames, not standards interoperability or established peering.
+
+Redacted AP frame samples before/during Mesh had equal length (101 bytes) and
+differed only at timestamp offsets 11..13 and TIM-count offset 34. Static AP
+Beacon content therefore showed no regression in these samples. The original
+STA scan/association problem remains a separate RX/discovery-path issue.
+Raw evidence is local under `artifacts/ap-mesh-dual-beacon-20261210/`; sample
+MAC fields are redacted. See the HC33 experiment README for the receiver and
+portable parser tests. No device backup is needed for subsequent tests in
+this session; existing verified rollback images are reused.
+
 ## Baseline and entry points
 
 The successful AP-only/DTIM10 baseline is committed at `eb21a9a` and retained
