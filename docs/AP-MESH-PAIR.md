@@ -2,12 +2,13 @@
 
 ## Status and scope
 
-Local checkpoint `1746153` preserves the previously uncommitted source. The
+Local checkpoint `1746153` preserves the previously uncommitted source. The initial
 2026-12-10 read-only check found nRF54 running the old AP-only DTIM10 image,
 without the new UDP receiver, and HC33 rebooting because neither application
 slot was bootable. nRF54's startup log reported DTIM period 10/count 8, but
 later logs showed beacon/health-check/register failures. This is not current
-air-interface DTIM evidence. No recovery, reset or programming occurred.
+air-interface DTIM evidence. No recovery, reset or programming occurred during that initial read-only phase;
+subsequent authorized local work is recorded below.
 
 The pair below restores a controlled **AP-only baseline**, not AP+Mesh. The
 shared driver has one beacon owner; the concurrent-VIF probe does not attach
@@ -139,3 +140,57 @@ programming. Do not assume a generic ESP32 or nRF9151 is the target.
 
 Do not mark later gates passed if an earlier gate fails. Raw serial/RTT logs,
 images and device backups remain ignored local files, not Git commits.
+
+## Local build and AP-only rollback result — 2026-12-10
+
+Source `e38a433` was built locally after explicit user authorization; nothing
+was pushed and no GitHub Actions run was requested. Pairing tests (5 cases) and
+native ASan/UBSan checks of the shared packet encoder/decoder passed. The native
+checks covered all 60 sequences, truncation, oversize, invalid session/sequence
+and payload corruption.
+
+- nRF54 AP/UDP profile: PlatformIO success; native linker FLASH 1,027,332 bytes,
+  RAM 243,284 / 262,144 bytes. Intel HEX addresses were below `0x15c000`.
+- HC33: PlatformIO configuration succeeded, but SCons failed on missing
+  `SCons.Tool.FortranCommon`. The generated Ninja target linked successfully;
+  esptool created a 1,260,784-byte image with valid checksum/hash and application
+  version `e38a433`. Both images contained the same source/protocol markers and
+  the pair checksums were verified. The initial parallel builds also exposed
+  replacement of the shared PlatformIO CMake package; avoid overlapping package
+  installation in subsequent reproductions.
+- The original AP+Mesh-VIF allocation control also built successfully, FLASH
+  1,026,380 bytes, RAM 243,308 bytes. It was **not flashed** and proves no Mesh
+  peering or concurrent RF behavior.
+
+Read-only HC33 ROM access identified MAC `b4:3a:45:a4:5a:2c` and actual 16 MiB
+Flash. The old bootloader's 8 MiB banner was not a physical-capacity result.
+The live partition table confirmed `ota_0` at `0x10000`, size `0x300000`.
+The first 4 KiB of that slot were entirely erased (`FF`), establishing the
+immediate cause of its invalid-magic boot loop. Private backups include the
+full application slot and device-data region. Only the application image was
+normally programmed; esptool verified its hash. It then booted the matching
+revision and initialized HaLow successfully. The first air scan did not see AP.
+
+The matched nRF application was normally programmed and verified, with its
+40 KiB settings/factory region unchanged. AP startup configuration still read
+back SSID `EZ-AP-MESH-TEST`, channel 25 / 914.5 MHz, 1 MHz bandwidth and DTIM 10,
+but the AP did not remain discoverable. Configuration is not air evidence.
+
+The user then explicitly stopped coexistence work and requested AP-only
+rollback. nRF54 was restored to the previously verified AP-only DTIM10 image,
+SHA256 `b5cbc6d83749d0ee18a2a44e53ebf13f68ba13febc7b39bf66d03877108c4684`.
+J-Link program/verify passed and settings/factory remained unchanged. Neither
+the matched AP-only application nor this rollback image starts Mesh peering;
+no AP+Mesh control was deployed. HC33's repaired valid application was kept.
+
+After rollback, the AP log recorded beacon start, then radio firmware assert
+`ab99326e11:384 (hart:2)` and inability to recover with AP active. Subsequent
+beacon state was disabled, invalid VIF and zero queued count, despite AP local
+state returning success. A fresh HC33 reset/scan still did not observe the AP.
+Consequently **current DTIM10 air reception, UDP delivery and coexistence have
+not passed**. A full physical power cycle of the nRF54/HaLow board was requested
+before another AP-only air check. Do not automatically resume Mesh experiments.
+
+Large images, logs, pair manifests and device backups remain ignored local
+artifacts. No mass erase/recover was used. This section records functional
+checks, not any power-consumption measurement.
