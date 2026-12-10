@@ -16,6 +16,30 @@ set(SDK "${MORSE_MODULE}/submodules/mm-iot-sdk")
 set(SHIM "${SDK}/framework/morselib/src/umac/umac_mmdrv_shim.c")
 file(READ "${SHIM}" CONTENT)
 file(READ "${CMAKE_CURRENT_LIST_DIR}/../src/vif_probe.inc" PROBE)
+if("$ENV{AP_MESH_SHARED_DEBUG}" STREQUAL "1")
+ file(READ "${CMAKE_CURRENT_LIST_DIR}/../src/shared_radio.inc" SHARED_RADIO)
+ # Hook before native packet dispatch; non-Mesh ownership remains native.
+ string(REPLACE "void mmdrv_host_process_rx_frame(struct mmpkt *rxbuf, uint16_t channel)\n{"
+   "void mmdrv_host_process_rx_frame(struct mmpkt *rxbuf, uint16_t channel)\n{\n    if (mmwlan_shared_rx(rxbuf, channel)) return;" CONTENT "${CONTENT}")
+ string(REPLACE "void mmdrv_host_process_tx_status(struct mmpkt *mmpkt)\n{"
+   "void mmdrv_host_process_tx_status(struct mmpkt *mmpkt)\n{\n    if (mmwlan_shared_tx_status(mmpkt)) return;" CONTENT "${CONTENT}")
+ string(REPLACE "void mmdrv_host_hw_restart_required(void)\n{"
+   "void mmdrv_host_hw_restart_required(void)\n{\n    mmwlan_shared_restart();" CONTENT "${CONTENT}")
+ # A debug AP cannot survive native automatic restart. Report and allow the
+ # application/bench supervisor to stop Mesh and restore the known AP image.
+ string(REPLACE "MMLOG_ERR(\"Unable to recover from hardware restart with AP interface active\\n\");\n        MMOSAL_ASSERT(false);"
+   "MMLOG_ERR(\"Shared debug: radio restart while AP active; restore AP baseline\\n\");\n        return;" CONTENT "${CONTENT}")
+ set(SHARED_INCLUDE [=[#include "shared_mesh.h"
+]=])
+ string(PREPEND CONTENT "${SHARED_INCLUDE}")
+ string(APPEND PROBE "\n${SHARED_RADIO}")
+ target_include_directories(morselib PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src"
+   "${MORSE_MODULE}/submodules/edgez-rf-api/include")
+ target_sources(app PRIVATE ../src/shared_mesh.c)
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+   "${CMAKE_CURRENT_LIST_DIR}/../src/shared_radio.inc" "${CMAKE_CURRENT_LIST_DIR}/../src/shared_mesh.h"
+   "${CMAKE_CURRENT_LIST_DIR}/../src/shared_policy.h")
+endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_shim.c" "${CONTENT}\n${PROBE}")
 set(COMMAND_SOURCE "${SDK}/framework/morselib/src/driver/morse_driver/command.c")
 file(READ "${COMMAND_SOURCE}" COMMAND_CONTENT)

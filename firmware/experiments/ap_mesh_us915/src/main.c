@@ -54,6 +54,12 @@ int main(void)
 #if defined(AP_MESH_AP_ONLY) && AP_MESH_AP_ONLY
     LOG_INF("AP-ONLY control: no placeholder removal, no Mesh VIF, no Mesh runtime");
     beacon_state("AP-only startup");
+#elif defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
+    LOG_INF("AP control window: 15 seconds before shared Mesh runtime start");
+    k_sleep(K_SECONDS(15));
+    extern int shared_mesh_run(void);
+    int result=shared_mesh_run();
+    LOG_INF("Shared Mesh debug finished result=%d; AP remains configured",result);
 #else
     beacon_state("before Mesh allocation");
     uint16_t vif = 0xffff;

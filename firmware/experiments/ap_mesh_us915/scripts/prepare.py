@@ -18,3 +18,5 @@ dtim_period = int(env.GetProjectOption("custom_dtim_period", "0"))
 if not 0 <= dtim_period <= 255:
     raise ValueError("custom_dtim_period must be 0 (SDK default) or 1..255")
 os.environ["AP_MESH_DTIM_PERIOD"] = str(dtim_period)
+
+os.environ["AP_MESH_SHARED_DEBUG"] = env.GetProjectOption("custom_shared_mesh_debug", "0")
