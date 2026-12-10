@@ -15,12 +15,17 @@ set(SDK "${MORSE_MODULE}/submodules/mm-iot-sdk")
 # No vendor source files or production targets are modified.
 set(SHIM "${SDK}/framework/morselib/src/umac/umac_mmdrv_shim.c")
 file(READ "${SHIM}" CONTENT)
-file(READ "${CMAKE_CURRENT_LIST_DIR}/../src/ap_timing.inc" PROBE)
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../src/vif_probe.inc" PROBE)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_shim.c" "${CONTENT}\n${PROBE}")
+set(COMMAND_SOURCE "${SDK}/framework/morselib/src/driver/morse_driver/command.c")
+file(READ "${COMMAND_SOURCE}" COMMAND_CONTENT)
+string(REPLACE "#define MM_MAX_COMMAND_RETRY 3" "#define MM_MAX_COMMAND_RETRY 3\nvolatile int mmwlan_edgez_add_if_fwret;" COMMAND_CONTENT "${COMMAND_CONTENT}")
+string(REPLACE "status = (fw_ret == 0) ? MMWLAN_SUCCESS : MMWLAN_COMMAND_ERROR;" "status = (fw_ret == 0) ? MMWLAN_SUCCESS : MMWLAN_COMMAND_ERROR;\n        if (le16toh(cmd->hdr.message_id) == MORSE_CMD_ID_ADD_INTERFACE) mmwlan_edgez_add_if_fwret = fw_ret;" COMMAND_CONTENT "${COMMAND_CONTENT}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_command.c" "${COMMAND_CONTENT}")
 get_target_property(SOURCES morselib SOURCES)
-list(REMOVE_ITEM SOURCES "${SHIM}")
-set_property(TARGET morselib PROPERTY SOURCES "${SOURCES};${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_shim.c")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SHIM}" "${CMAKE_CURRENT_LIST_DIR}/../src/ap_timing.inc")
+list(REMOVE_ITEM SOURCES "${SHIM}" "${COMMAND_SOURCE}")
+set_property(TARGET morselib PROPERTY SOURCES "${SOURCES};${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_shim.c;${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_command.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SHIM}" "${COMMAND_SOURCE}" "${CMAKE_CURRENT_LIST_DIR}/../src/vif_probe.inc")
 target_include_directories(morselib PRIVATE "${SDK}/framework/morselib/src/driver/morse_driver")
 foreach(TARGET_NAME mmhostap morselib mmutils)
  target_include_directories(${TARGET_NAME} PRIVATE "${FIRMWARE_ROOT}/compat")
@@ -29,6 +34,22 @@ target_sources(app PRIVATE ../src/main.c)
 target_link_libraries(app PRIVATE libmorse_interface)
 add_custom_target(radar_pio_prebuild)
 add_dependencies(radar_pio_prebuild libmorse_build firmware)
+
+# Compile the complete common Mesh core from the developer checkout, never the
+# protected prebuilt archive. The RF owner remains the single native SDK driver.
+set(EDGEZ_HALOW_MESH_SOURCE_ROOT "$ENV{EDGEZ_HALOW_MESH_SOURCE_ROOT}" CACHE PATH "EdgeZ Mesh source checkout" FORCE)
+if(NOT EXISTS "${EDGEZ_HALOW_MESH_SOURCE_ROOT}/ports/zephyr/component.cmake")
+ message(FATAL_ERROR "EdgeZ HaLow Mesh source checkout is required")
+endif()
+include("${EDGEZ_HALOW_MESH_SOURCE_ROOT}/ports/zephyr/component.cmake")
+add_library(edgez_mesh_source STATIC ${EDGEZ_HALOW_MESH_COMMON_SOURCES})
+target_include_directories(edgez_mesh_source PUBLIC "${EDGEZ_HALOW_MESH_INCLUDE_DIR}"
+ "${MORSE_MODULE}/submodules/edgez-rf-api/include")
+target_compile_definitions(edgez_mesh_source PUBLIC EDGEZ_DIAGNOSTICS_ENABLED=1)
+target_link_libraries(edgez_mesh_source PRIVATE zephyr_interface)
+target_link_libraries(app PRIVATE edgez_mesh_source)
+add_dependencies(radar_pio_prebuild edgez_mesh_source)
+message(STATUS "Building EdgeZ Mesh from source: ${EDGEZ_HALOW_MESH_SOURCE_ROOT}; diagnostics enabled")
 
 # Instrument a generated driver copy, preserving the shared SDK checkout.
 set(DRIVER_SOURCE "${SDK}/framework/morselib/src/driver/driver.c")
@@ -43,6 +64,7 @@ target_include_directories(morselib PRIVATE "${SDK}/framework/morselib/src/drive
 # DEBUG on selected interface/beacon paths; avoid per-packet/crypto dumps.
 set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_driver.c"
  "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_shim.c"
+ "${CMAKE_CURRENT_BINARY_DIR}/ap_mesh_command.c"
  "${SDK}/framework/morselib/src/umac/interface/umac_interface.c"
  "${SDK}/framework/morselib/src/driver/beacon/beacon.c"
  TARGET_DIRECTORY morselib APPEND PROPERTY COMPILE_DEFINITIONS MMLOG_LEVEL_OVRD=6)
