@@ -333,6 +333,16 @@ int board_imu_wake_disarm(void)
     last_imu_error = rc ? rc : irq ? irq : stop ? stop : pin;
     return last_imu_error;
 }
+int board_imu_wake_system_off(void)
+{
+    if (!atomic_get(&wake_armed) || board_imu_wake_fired()) return -EAGAIN;
+    /* This board's latched INT1 is physically active high, as in the
+     * existing motion provisioning SENSE path. Reject changed wiring. */
+    if (imu_irq.dt_flags & GPIO_ACTIVE_LOW) return -ENOTSUP;
+    int rc = gpio_pin_interrupt_configure_dt(&imu_irq, GPIO_INT_LEVEL_ACTIVE);
+    int level = rc ? rc : gpio_pin_get_dt(&imu_irq);
+    return level < 0 ? level : level ? -EAGAIN : 0;
+}
 int board_imu_wake_arm(const struct imu_wake_config *config, void (*notify)(void))
 {
     if (!imu_wake_config_valid(config) || !notify || config->mode == IMU_WAKE_DISABLED) return -EINVAL;

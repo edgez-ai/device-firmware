@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "hardware_config.h"
+#if defined(CONFIG_EZ_RADAR_OTA)
+#include "radar_update.h"
+#endif
 #include "factory_data.h"
 #include <errno.h>
 #include <string.h>
@@ -26,6 +29,9 @@ SETTINGS_STATIC_HANDLER_DEFINE(ezdev54_hardware, "ezdev54", NULL, load, NULL, NU
 static void reboot_handler(struct k_work *work)
 {
     (void)work;
+#if defined(CONFIG_EZ_RADAR_OTA)
+ if(radar_update_busy())return;
+#endif
     sys_reboot(SYS_REBOOT_COLD);
 }
 K_WORK_DELAYABLE_DEFINE(hardware_reboot, reboot_handler);
@@ -62,6 +68,9 @@ static int apply_saved(int mode, bool saved)
 }
 int hardware_config_set(int mode)
 {
+#if defined(CONFIG_EZ_RADAR_OTA)
+ if(radar_update_busy() || radar_ota_recovery())return -EBUSY;
+#endif
     if (mode < HARDWARE_BASE || mode > HARDWARE_GPS) return -EINVAL;
     uint8_t record[8] = {'E', 'Z', 'H', 'W', 1, (uint8_t)mode, 0, 0};
     int rc = settings_save_one("ezdev54/hardware", record, sizeof(record));
@@ -70,6 +79,9 @@ int hardware_config_set(int mode)
 }
 int hardware_config_clear(void)
 {
+#if defined(CONFIG_EZ_RADAR_OTA)
+ if(radar_update_busy() || radar_ota_recovery())return -EBUSY;
+#endif
     int rc = settings_delete("ezdev54/hardware");
     if (rc && rc != -ENOENT) { last_error = rc; return rc; }
     return apply_saved(factory >= 0 ? factory : HARDWARE_BASE, false);

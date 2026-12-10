@@ -13,6 +13,7 @@
 #include "esp_netif.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
+#include "firmware_update.h"
 #include "esp_timer.h"
 #include "esp_attr.h"
 #include "esp_system.h"
@@ -25,12 +26,15 @@
 #include "mmwlan.h"
 #include <errno.h>
 #include <string.h>
-#define RESOURCE_COUNT 12
+#define RESOURCE_COUNT 13
+#define DEEP_SLEEP_RESOURCE 12
 #define RESPONSE_GRACE_MS 2000
 #define DRAIN_LIMIT_MS 10000
 static enum { IDLE, PENDING, SLEEPING, WAKING } state;
 static RTC_DATA_ATTR uint32_t retained_magic;
 static RTC_DATA_ATTR bool deep_pending;
+static bool cold_sleep;
+static RTC_DATA_ATTR bool cold_wake;
 static RTC_DATA_ATTR int64_t duration_s = 60;
 static int64_t requested_s, deadline, drain_deadline;
 static RTC_DATA_ATTR int last_result, wake_reason;
@@ -68,7 +72,7 @@ void dev01_sleep_boot(void) {
     ++cycles; last_result = wake_reason ? 0 : -EIO;
     state = WAKING;
     accepted_until = now_ms() + 300000; /* Suppress AP-buffered duplicates. */
-    ESP_LOGI("dev01_sleep", "Deep WNM wake: elapsed=%lldms reason=%d cycles=%lu",
+    ESP_LOGI("dev01_sleep", "MCU deep wake: elapsed=%lldms reason=%d cycles=%lu",
              (long long)slept_ms, wake_reason, (unsigned long)cycles);
   }
   deep_pending = false;
@@ -78,7 +82,7 @@ void dev01_sleep_online(void) {
   if (state == WAKING) {
     exit_ms = esp_log_timestamp();
     state = IDLE;
-    ESP_LOGI("dev01_sleep", "Deep WNM reconnect complete in %lldms", (long long)exit_ms);
+    ESP_LOGI("dev01_sleep", "Deep wake reconnect complete in %lldms (cold association=%d)", (long long)exit_ms, cold_wake);
   }
 }
 void dev01_sleep_request_begin(uint32_t peer, const uint8_t *packet, size_t size) {
@@ -114,7 +118,7 @@ static void changed(lwm2m_context_t *ctx, uint16_t rid) {
 }
 static void finished(lwm2m_context_t *ctx, int result) {
   state = IDLE; last_result = result;
-  for (uint16_t rid = 2; rid < RESOURCE_COUNT; ++rid) changed(ctx, rid);
+  for (uint16_t rid = 2; rid < DEEP_SLEEP_RESOURCE; ++rid) changed(ctx, rid);
 }
 static esp_err_t park_radio(void) {
   /* The SDK entry semaphore can be released before its WNM state machine
@@ -142,14 +146,28 @@ static esp_err_t park_radio(void) {
   if ((rc = gpio_set_level(CONFIG_MM_SPI_SCK, 0)) != ESP_OK) return rc;
   return gpio_set_level(CONFIG_MM_SPI_MOSI, 0);
 }
+static void abort_mcu_sleep(void) {
+  /* Preparation can fail after a subset of pins were held. Release them before
+   * the SDK restarts its SPI/GPIO transport; never leave RESET stuck low. */
+  gpio_deep_sleep_hold_dis();
+  for (unsigned i = 0; i < sizeof(held_pins)/sizeof(held_pins[0]); ++i)
+    (void)gpio_hold_dis(held_pins[i]);
+  (void)rtc_gpio_hold_dis(DEV01_BUTTON_GPIO);
+  (void)rtc_gpio_deinit(DEV01_BUTTON_GPIO);
+  (void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  dev01_power_restore_wake();
+  deep_pending = false;
+}
 static esp_err_t mcu_sleep(void) {
+  if (cold_sleep && gpio_get_level(DEV01_BUTTON_GPIO) == 0) return ESP_ERR_INVALID_STATE;
+  #define SLEEP_CHECK(call) do { esp_err_t err = (call); if (err != ESP_OK) return err; } while (0)
   dev01_led_off();
   esp_err_t rc = esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   if (rc != ESP_OK) return rc;
   rc = esp_sleep_enable_timer_wakeup((uint64_t)requested_s * 1000000);
   if (rc != ESP_OK) return rc;
-  ESP_ERROR_CHECK(rtc_gpio_pullup_en(DEV01_BUTTON_GPIO));
-  ESP_ERROR_CHECK(rtc_gpio_pulldown_dis(DEV01_BUTTON_GPIO));
+  SLEEP_CHECK(rtc_gpio_pullup_en(DEV01_BUTTON_GPIO));
+  SLEEP_CHECK(rtc_gpio_pulldown_dis(DEV01_BUTTON_GPIO));
   rc = esp_sleep_enable_ext1_wakeup_io(UINT64_C(1) << DEV01_BUTTON_GPIO, ESP_EXT1_WAKEUP_ANY_LOW);
   if (rc != ESP_OK) {
     (void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
@@ -164,10 +182,10 @@ static esp_err_t mcu_sleep(void) {
       (UINT64_C(1) << DEV01_LED_GPIO);
   uint64_t high = UINT64_C(1) << CONFIG_MM_SPI_CS;
   gpio_config_t output = {.pin_bit_mask = low | high, .mode = GPIO_MODE_OUTPUT};
-  ESP_ERROR_CHECK(gpio_config(&output));
+  SLEEP_CHECK(gpio_config(&output));
   for (unsigned i = 0; i < sizeof(held_pins)/sizeof(held_pins[0]); ++i) {
-    ESP_ERROR_CHECK(gpio_set_level(held_pins[i], (high & (UINT64_C(1) << held_pins[i])) != 0));
-    ESP_ERROR_CHECK(gpio_hold_en(held_pins[i]));
+    SLEEP_CHECK(gpio_set_level(held_pins[i], (high & (UINT64_C(1) << held_pins[i])) != 0));
+    SLEEP_CHECK(gpio_hold_en(held_pins[i]));
   }
   ESP_LOGI("dev01_sleep", "Deep sleep %llds: HaLow/SPI shut down, RESET=0 WAKE=0 CS=1; parking unused GPIOs",
            (long long)requested_s);
@@ -179,15 +197,20 @@ static esp_err_t mcu_sleep(void) {
     unused |= UINT64_C(1) << pin;
   }
   gpio_config_t off = {.pin_bit_mask = unused, .mode = GPIO_MODE_DISABLE};
-  ESP_ERROR_CHECK(gpio_config(&off)); /* No drive, input buffers or pulls. */
+  if (!cold_sleep) SLEEP_CHECK(gpio_config(&off)); /* Existing WNM pin-parking policy. */
   gpio_deep_sleep_hold_en();
   state = SLEEPING;
   deep_pending = true;
   deep_started_ms = now_ms();
   esp_deep_sleep_start(); /* Timer/USER wake reboots, restores holds and reconnects. */
   return ESP_FAIL;
+  #undef SLEEP_CHECK
 }
 void dev01_sleep_step(lwm2m_context_t *ctx, bool online) {
+  if (firmware_update_busy()) {
+    if (state == PENDING) finished(ctx, -EBUSY);
+    return;
+  }
   if (state != PENDING) return;
   if (!online) { finished(ctx, -ENETDOWN); return; }
   if (now_ms() < deadline) return;
@@ -204,6 +227,27 @@ void dev01_sleep_step(lwm2m_context_t *ctx, bool online) {
     ESP_ERROR_CHECK(esp_pm_lock_release(awake_lock));
     finished(ctx, -ENETDOWN); return;
   }
+  if (cold_sleep) {
+    /* No WNM entry/backup: clean shutdown discards the live association.
+     * RESET is held low through MCU deep sleep; boot reloads radio firmware. */
+    int64_t start = now_ms();
+    esp_err_t owned = dev01_radio_acquire();
+    enum mmwlan_status shutdown = owned == ESP_OK ? mmwlan_shutdown() : MMWLAN_ERROR;
+    entry_ms = now_ms() - start;
+    esp_err_t rc = shutdown == MMWLAN_SUCCESS ? park_radio() : ESP_FAIL;
+    cold_wake = true;
+    if (rc == ESP_OK) rc = mcu_sleep();
+    cold_wake = false;
+    abort_mcu_sleep();
+    dev01_radio_release();
+    (void)esp_netif_tcpip_exec(ungate_ip, NULL);
+    ESP_ERROR_CHECK(esp_pm_lock_release(awake_lock));
+    finished(ctx, shutdown != MMWLAN_SUCCESS ? -(int)shutdown : -EIO);
+    /* Recover the normal station worker after an aborted terminal shutdown. */
+    dev01_sleep_reconnect();
+    return;
+  }
+  cold_wake = false;
   bool restore_ps = dev01_power_save_requested();
   if (!restore_ps && dev01_set_radio_power_save(true) != ESP_OK) {
     (void)esp_netif_tcpip_exec(ungate_ip, NULL);
@@ -227,6 +271,7 @@ void dev01_sleep_step(lwm2m_context_t *ctx, bool online) {
   esp_err_t sleep_rc = park_radio();
   entry_ms = now_ms() - start;
   if (sleep_rc == ESP_OK) sleep_rc = mcu_sleep();
+  abort_mcu_sleep();
   state = WAKING;
   start = now_ms();
   args.wnm_sleep_enabled = false;
@@ -259,9 +304,9 @@ static uint8_t read_sleep(lwm2m_context_t *ctx, uint16_t instance, int *count,
                          lwm2m_data_t **data, lwm2m_object_t *object) {
   if (!*count) {
     if (instance) return COAP_404_NOT_FOUND;
-    *data = lwm2m_data_new(RESOURCE_COUNT - 1);
+    *data = lwm2m_data_new(RESOURCE_COUNT - 2);
     if (!*data) return COAP_500_INTERNAL_SERVER_ERROR;
-    *count = RESOURCE_COUNT - 1;
+    *count = RESOURCE_COUNT - 2;
     for (int i = 0; i < *count; ++i) (*data)[i].id = i + 1;
   }
   uint8_t rc = discover(ctx, instance, count, data, object);
@@ -270,7 +315,7 @@ static uint8_t read_sleep(lwm2m_context_t *ctx, uint16_t instance, int *count,
     lwm2m_data_t *r = *data + i;
     int64_t value;
     switch (r->id) {
-    case 0: return COAP_405_METHOD_NOT_ALLOWED;
+    case 0: case DEEP_SLEEP_RESOURCE: return COAP_405_METHOD_NOT_ALLOWED;
     case 1: value = duration_s; break;
     case 2: value = state; break;
     case 3: value = last_result; break;
@@ -305,10 +350,14 @@ static uint8_t execute_sleep(lwm2m_context_t *ctx, uint16_t instance, uint16_t r
                             uint8_t *buffer, int length, lwm2m_object_t *object) {
   (void)buffer; (void)object;
   if (instance || rid >= RESOURCE_COUNT) return COAP_404_NOT_FOUND;
-  if (rid) return COAP_405_METHOD_NOT_ALLOWED;
+  if (rid != 0 && rid != DEEP_SLEEP_RESOURCE) return COAP_405_METHOD_NOT_ALLOWED;
   if (length) return COAP_400_BAD_REQUEST;
   if (now_ms() < accepted_until && dev01_sleep_request_same(&request, &accepted)) return COAP_204_CHANGED;
   if (state != IDLE || !ctx || ctx->state != STATE_READY) return COAP_503_SERVICE_UNAVAILABLE;
+  if (firmware_update_busy()) return COAP_503_SERVICE_UNAVAILABLE;
+  if (rid == DEEP_SLEEP_RESOURCE && (!rtc_gpio_is_valid_gpio(DEV01_BUTTON_GPIO) ||
+      gpio_get_level(DEV01_BUTTON_GPIO) == 0)) return COAP_503_SERVICE_UNAVAILABLE;
+  cold_sleep = rid == DEEP_SLEEP_RESOURCE;
   requested_s = duration_s; accepted = request;
   accepted_until = now_ms() + (requested_s + 300) * 1000;
   state = PENDING; last_result = wake_reason = 0; slept_ms = entry_ms = exit_ms = 0;

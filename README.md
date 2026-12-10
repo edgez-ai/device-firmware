@@ -179,3 +179,14 @@ replace dependency-specific terms.
 Independent multi-instance Geofence (31030) supports circle, rectangle/square
 and polygon definitions; Device Event (31031) exposes generic device event history.
 See the [model, persistence and platform input details](docs/GEOFENCE.md).
+
+## Firmware update
+
+Standard Object 5 provides authenticated HTTPS-pull OTA on a provisioned ESP32
+release; nRF54 updates the external IWRL6432 over UART through `/33629/0`, not itself.
+See [radar update requirements and recovery](docs/RADAR-UPDATE.md).
+See [OTA trust, bootloader migration and measured size limits](docs/OTA.md).
+
+The Sleep Object also provides MCU Deep Sleep Execute `/31026/0/12`, reusing its
+duration and nRF IMU wake configuration, with cold HaLow association after wake.
+See [deep-sleep behavior and platform limits](docs/DEEP-SLEEP.md).

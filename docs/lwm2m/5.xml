@@ -1,0 +1,86 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LWM2M xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://openmobilealliance.org/tech/profiles/LWM2M.xsd">
+  <Object ObjectType="MODefinition">
+    <Name>Firmware Update</Name>
+    <Description1>Implemented resource profile of OMA Firmware Update 1.0. HTTPS pull of authenticated ESP32 application envelopes; current nRF54 full image has no safe update layout and rejects downloads. Consult docs/OTA.md.</Description1>
+    <ObjectID>5</ObjectID>
+    <ObjectURN>urn:oma:lwm2m:oma:5</ObjectURN>
+    <LWM2MVersion>1.0</LWM2MVersion>
+    <ObjectVersion>1.0</ObjectVersion>
+    <MultipleInstances>Single</MultipleInstances>
+    <Mandatory>Optional</Mandatory>
+    <Resources>
+      <Item ID="0">
+        <Name>Package</Name>
+        <Operations>W</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Opaque</Type>
+        <RangeEnumeration />
+        <Units />
+        <Description>Push not supported by this pull-only implementation. Single NUL resets state.</Description>
+      </Item>
+      <Item ID="1">
+        <Name>Package URI</Name>
+        <Operations>RW</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>String</Type>
+        <RangeEnumeration>0..255</RangeEnumeration>
+        <Units />
+        <Description>HTTPS signed-envelope URI; empty resets state before Updating.</Description>
+      </Item>
+      <Item ID="2">
+        <Name>Update</Name>
+        <Operations>E</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type />
+        <RangeEnumeration />
+        <Units />
+        <Description>Select a verified Downloaded image and schedule controlled reboot. Never reports update success before post-boot confirmation.</Description>
+      </Item>
+      <Item ID="3">
+        <Name>State</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..3</RangeEnumeration>
+        <Units />
+        <Description>0 Idle, 1 Downloading, 2 Downloaded, 3 Updating.</Description>
+      </Item>
+      <Item ID="5">
+        <Name>Update Result</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..9</RangeEnumeration>
+        <Units />
+        <Description>Standard OMA result codes. Success only after trial confirmation. Current nRF54 valid download attempt returns 2 (insufficient flash).</Description>
+      </Item>
+      <Item ID="8">
+        <Name>Firmware Update Protocol Support</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Multiple</MultipleInstances>
+        <Mandatory>Optional</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..5</RangeEnumeration>
+        <Units />
+        <Description>One resource instance with value 3 (HTTPS) when enabled. Empty when backend/trust configuration is unavailable.</Description>
+      </Item>
+      <Item ID="9">
+        <Name>Firmware Update Delivery Method</Name>
+        <Operations>R</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Mandatory</Mandatory>
+        <Type>Integer</Type>
+        <RangeEnumeration>0..2</RangeEnumeration>
+        <Units />
+        <Description>0 Pull only.</Description>
+      </Item>
+    </Resources>
+    <Description2>Official resource definitions: https://raw.githubusercontent.com/OpenMobileAlliance/lwm2m-registry/prod/version_history/5-1_0.xml. This file documents the supported device profile, not a new Object ID.</Description2>
+  </Object>
+</LWM2M>

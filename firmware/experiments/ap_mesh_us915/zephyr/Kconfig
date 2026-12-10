@@ -1,0 +1,2 @@
+mainmenu "US915 HaLow AP and Mesh concurrency experiment"
+source "Kconfig.zephyr"

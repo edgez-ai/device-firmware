@@ -56,6 +56,9 @@ static uint32_t received_bytes, transmitted_bytes, dropped_bytes;
 static uint32_t error_flags, stopped_count, restart_count;
 static int restart_error;
 static bool uart_on;
+static atomic_t update_owner;
+static bool rom_mode;
+void radar_link_update_owner(bool owned) {atomic_set(&update_owner,owned);}
 
 static void uart_callback(const struct device *dev, void *user_data)
 {
@@ -81,7 +84,7 @@ static int port_write(void *ctx, const uint8_t *data, size_t len)
 {
 	ARG_UNUSED(ctx);
 
-	if (!IS_ENABLED(CONFIG_RADAR_CONFIGURE_SENSOR)) {
+	if (!IS_ENABLED(CONFIG_RADAR_CONFIGURE_SENSOR) && !atomic_get(&update_owner)) {
 		return -ENOTSUP;
 	}
 	if (!uart_on) {
@@ -171,7 +174,7 @@ const struct iwrl_port *radar_link_port(void)
  * formula is applied after every resume, before RX/TX starts. */
 static void apply_baud(void)
 {
-	if (IS_ENABLED(CONFIG_RADAR_TI_BAUD_TEST)) {
+	if (IS_ENABLED(CONFIG_RADAR_TI_BAUD_TEST) && !rom_mode) {
 		BUILD_ASSERT(DT_SAME_NODE(RADAR_UART_NODE, DT_NODELABEL(uart22)),
 			     "TI baud test is specific to UART22");
 		BUILD_ASSERT(UARTE22_CORE_FREQUENCY == 16,
@@ -349,6 +352,32 @@ int radar_link_power_cycle(void)
 	}
 	return rc;
 }
+
+
+void radar_link_interrupt_wait(void) {
+ k_sem_give(&rx_sem);
+#if HAS_WAKE
+ k_sem_give(&wake_sem);
+#endif
+}
+int radar_link_bootloader_enter(void) {
+ int rc=rx_stop();if(rc)return rc;
+ radar_link_update_owner(true);rom_mode=true;
+ rc=gpio_pin_set_dt(&power,0);if(rc)return rc;
+ k_msleep(CONFIG_RADAR_POWER_OFF_MS);
+ /* Current unified board's radar TX=P1.11: hold break across external reset.
+  * SOP GPIOs are separately explicit devicetree properties; never guessed. */
+ const struct device *g=DEVICE_DT_GET(DT_NODELABEL(gpio1));
+ rc=gpio_pin_configure(g,11,GPIO_OUTPUT_LOW);if(rc)return rc;
+ rc=gpio_pin_set_dt(&power,1);if(rc)return rc;
+ k_msleep(CONFIG_RADAR_POWER_ON_SETTLE_MS);
+ rc=gpio_pin_configure(g,11,GPIO_DISCONNECTED);if(rc)return rc;
+ struct uart_config cfg={.baudrate=115200,.data_bits=UART_CFG_DATA_BITS_8,.stop_bits=UART_CFG_STOP_BITS_1,.parity=UART_CFG_PARITY_NONE,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};
+ /* Reconfigure while resumed, then release no stale functional data to ROM. */
+ rc=rx_start();if(rc)return rc;
+ rc=uart_configure(radar_uart,&cfg);port_flush(NULL);return rc;
+}
+int radar_link_bootloader_exit(void) {rom_mode=false;return radar_link_power_cycle();}
 
 /* The CLI-configured profile starts the sensor in its worker thread. */
 int radar_link_init(void)

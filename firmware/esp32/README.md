@@ -217,3 +217,9 @@ reinitializing the LED. LED state is volatile and resets to off on reboot.
 Independent multi-instance Geofence (31030) supports circle, rectangle/square
 and polygon definitions; Device Event (31031) exposes generic device event history.
 See the [model, persistence and platform input details](../../docs/GEOFENCE.md).
+
+## Firmware update
+
+Standard Object 5 provides authenticated HTTPS-pull OTA on a provisioned ESP32
+release; nRF54 reports its current layout limitation without writing flash.
+See [OTA trust, bootloader migration and measured size limits](../../docs/OTA.md).

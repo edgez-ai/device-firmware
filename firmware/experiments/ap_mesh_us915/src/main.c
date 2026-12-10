@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/kernel.h>
+#include <string.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/net/net_if.h>
+#include <zephyr/net/net_mgmt.h>
+#include <zephyr/net/wifi_mgmt.h>
+#include "mmwlan.h"
+#include "morsemicro_mgmt.h"
+#include "edgez_diagnostics.h"
+#include "edgez_mesh_beacon.h"
+LOG_MODULE_REGISTER(ap_mesh_test, LOG_LEVEL_DBG);
+static void edgez_log(void *ctx, enum edgez_diagnostic_level level,
+                      const char *component, const char *message)
+{
+    ARG_UNUSED(ctx);
+    if (level == EDGEZ_DIAGNOSTIC_ERROR) LOG_ERR("EdgeZ[%s] %s", component, message);
+    else if (level == EDGEZ_DIAGNOSTIC_WARNING) LOG_WRN("EdgeZ[%s] %s", component, message);
+    else LOG_DBG("EdgeZ[%s] %s", component, message);
+}
+extern int mmwlan_edgez_beacon_debug(unsigned int field);
+extern int mmwlan_edgez_ap_timing(unsigned int field);
+static void beacon_state(const char *phase)
+{
+    LOG_INF("Beacon %s: enabled=%d vif=%d queued=%d interval_tu=%d driver_started=%d",
+      phase, mmwlan_edgez_beacon_debug(0), mmwlan_edgez_beacon_debug(1),
+      mmwlan_edgez_beacon_debug(2), mmwlan_edgez_beacon_debug(3), mmwlan_edgez_beacon_debug(4));
+}
+extern int mmwlan_edgez_probe_mesh_vif(uint16_t *vif);
+extern int mmwlan_edgez_probe_detail(unsigned int field);
+int main(void)
+{
+    edgez_diagnostics_set_sink(edgez_log, NULL);
+    edgez_diagnostics_set_level(EDGEZ_DIAGNOSTIC_DEBUG);
+    edgez_diagnostics_log(EDGEZ_DIAGNOSTIC_INFO, "source", "Source core diagnostics enabled; shared RF runtime not yet attached");
+    struct net_if *ap = net_if_get_wifi_sap();
+    if (!ap) { LOG_ERR("No AP interface"); return -1; }
+    uint8_t bandwidth = 1;
+    int rc = net_mgmt(NET_REQUEST_MORSEMICRO_S1G_BANDWIDTH, ap, &bandwidth, sizeof(bandwidth));
+    LOG_INF("US915 test; channel 25 / 914.5 MHz / 1 MHz; bandwidth result=%d", rc);
+    if (rc) return rc;
+    struct wifi_connect_req_params params = {0};
+    params.ssid = "EZ-AP-MESH-TEST";
+    params.ssid_length = sizeof("EZ-AP-MESH-TEST") - 1;
+    params.channel = 25;
+    params.security = WIFI_SECURITY_TYPE_NONE;
+    params.mfp = WIFI_MFP_DISABLE;
+    rc = net_mgmt(NET_REQUEST_WIFI_AP_ENABLE, ap, &params, sizeof(params));
+    LOG_INF("AP enable result=%d", rc);
+    if (rc) return rc;
+    LOG_INF("Active AP timing: beacon_tu=%d DTIM=%d count=%d",
+      mmwlan_edgez_ap_timing(1), mmwlan_edgez_ap_timing(0), mmwlan_edgez_ap_timing(2));
+    k_sleep(K_SECONDS(2));
+#if defined(AP_MESH_AP_ONLY) && AP_MESH_AP_ONLY
+    LOG_INF("AP-ONLY control: no placeholder removal, no Mesh VIF, no Mesh runtime");
+    beacon_state("AP-only startup");
+#else
+    beacon_state("before Mesh allocation");
+    uint16_t vif = 0xffff;
+    int result = mmwlan_edgez_probe_mesh_vif(&vif);
+    LOG_INF("Concurrent MESH VIF allocation result=%d vif=%u; mesh peering NOT yet started", result, vif);
+    LOG_INF("Probe: STA_vif=%d AP_vif=%d STA_roles=%d idle_STA_released=%d firmware_status=%d",
+            mmwlan_edgez_probe_detail(0), mmwlan_edgez_probe_detail(1),
+            mmwlan_edgez_probe_detail(2), mmwlan_edgez_probe_detail(3), mmwlan_edgez_probe_detail(4));
+    beacon_state("after Mesh allocation");
+    /* Prepare a real Mesh beacon with the editable source encoder. It is not
+     * transmitted until per-VIF beacon ownership is implemented. */
+    uint8_t mesh_mac[6], mesh_beacon[384];
+    if (!result && mmwlan_ap_get_bssid(mesh_mac) == MMWLAN_SUCCESS) {
+        mesh_mac[0] = (mesh_mac[0] | 2U) & 0xfeU; mesh_mac[5] ^= 0x40U;
+        struct edgez_mesh_beacon_frame_config cfg = {
+            .mesh_id=(const uint8_t *)"EZ-MESH-TEST", .mesh_id_len=sizeof("EZ-MESH-TEST")-1,
+            .beacon_interval_tu=100, .secure=false,
+        };
+        memcpy(cfg.source,mesh_mac,6); memcpy(cfg.bssid,mesh_mac,6);
+        size_t length=0;
+        int encoded=edgez_mesh_beacon_frame_encode(&cfg,mesh_beacon,sizeof(mesh_beacon),&length);
+        LOG_INF("Source Mesh beacon encode=%d bytes=%u; not transmitted; no Mesh peering yet",encoded,(unsigned)length);
+    }
+#endif
+#if defined(AP_MESH_UDP_POWER) && AP_MESH_UDP_POWER
+    extern int ap_udp_power_run(struct net_if *ap);
+    return ap_udp_power_run(ap);
+#endif
+    for (;;) {
+        uint8_t bssid[6];
+        int alive = mmwlan_ap_get_bssid(bssid);
+#if defined(AP_MESH_AP_ONLY) && AP_MESH_AP_ONLY
+        LOG_INF("AP-only local-state result=%d", alive);
+#else
+        LOG_INF("AP local-state result=%d; mesh VIF allocation=%d", alive, result);
+#endif
+        beacon_state("periodic");
+        k_sleep(K_SECONDS(10));
+    }
+}

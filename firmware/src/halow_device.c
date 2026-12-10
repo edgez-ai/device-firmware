@@ -8,6 +8,11 @@
 #include "sensors_hw.h"
 #include "device_platform.h"
 #include <string.h>
+#if defined(CONFIG_EZ_RADAR_OTA)
+#include <time.h>
+#include <zephyr/sys/clock.h>
+static void sync_tls_clock(int64_t ms) {struct timespec ts={.tv_sec=ms/1000,.tv_nsec=(ms%1000)*1000000};(void)sys_clock_settime(SYS_CLOCK_REALTIME,&ts);}
+#endif
 #include <zephyr/kernel.h>
 #ifndef EZ_DEV54_APP_REV
 #define EZ_DEV54_APP_REV "development"
@@ -148,7 +153,11 @@ static uint8_t write_device(lwm2m_context_t *ctx, uint16_t instance, int count,
 		}
 	}
 	for (int i = 0; i < count; ++i) {
-		if (data[i].id == 13) { clock_epoch_ms = epoch * 1000; clock_uptime = k_uptime_get(); clock_valid = true; }
+		if (data[i].id == 13) { clock_epoch_ms = epoch * 1000; clock_uptime = k_uptime_get(); clock_valid = true;
+#if defined(CONFIG_EZ_RADAR_OTA)
+ sync_tls_clock(clock_epoch_ms);
+#endif
+ }
 		if (data[i].id == 14) memcpy(utc_offset, offset, sizeof(utc_offset));
 		if (data[i].id == 15) memcpy(device_timezone, zone, sizeof(device_timezone));
 		if (ctx) {
@@ -181,6 +190,9 @@ void halow_device_sync_clock(lwm2m_context_t *ctx, int64_t unix_ms)
 	clock_epoch_ms = unix_ms;
 	clock_uptime = k_uptime_get();
 	clock_valid = true;
+#if defined(CONFIG_EZ_RADAR_OTA)
+ sync_tls_clock(unix_ms);
+#endif
 	if (ctx) {
 		lwm2m_uri_t uri; LWM2M_URI_RESET(&uri);
 		uri.objectId = 3; uri.instanceId = 0; uri.resourceId = 13;

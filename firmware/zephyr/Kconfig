@@ -343,6 +343,31 @@ config RADAR_HALOW_DIAG_INTERVAL_S
 	  Capture Apps-core firmware statistics at this interval while associated.
 	  Each query wakes the radio. MAC statistics are captured once per boot.
 
+config EZ_RADAR_OTA
+ bool "IWRL6432 external UART firmware update"
+ select COMMON_LIBC_TIME
+ default n
+
+config EZ_RADAR_OTA_HARDWARE
+ string "Signed radar hardware identity"
+ default "unconfigured"
+
+config EZ_RADAR_OTA_PROJECT
+ string "Signed radar application identity"
+ default "radar"
+
+config EZ_RADAR_OTA_SOP1_FIXED_LOW
+ bool "SOP1 physically tied low (otherwise provide GPIO)"
+ default n
+
+config EZ_RADAR_OTA_VERSION_COMMAND
+ string "External application version query command"
+ default "version"
+
+config EZ_RADAR_OTA_VERSION_PREFIX
+ string "Exact response line prefix before external application version"
+ default ""
+
 module = RADAR
 module-str = radar host
 source "subsys/logging/Kconfig.template.log_config"

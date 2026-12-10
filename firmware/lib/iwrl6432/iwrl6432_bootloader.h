@@ -44,6 +44,13 @@ void iwrl_bl_default_timeouts(struct iwrl_bl_timeouts *t);
 int iwrl_bl_connect(const struct iwrl_port *port, const struct iwrl_bl_timeouts *t,
 		    unsigned int attempts);
 
+/* Stateful bounded stream. A failed/ambiguous command poisons the session:
+ * never retry append-style SEND_DATA without a fresh ROM session. */
+struct iwrl_bl_stream { size_t size, sent; int failed; };
+int iwrl_bl_begin(const struct iwrl_port *,const struct iwrl_bl_timeouts *,size_t,struct iwrl_bl_stream *);
+int iwrl_bl_write(const struct iwrl_port *,const struct iwrl_bl_timeouts *,struct iwrl_bl_stream *,const uint8_t *,size_t);
+int iwrl_bl_finish(const struct iwrl_port *,const struct iwrl_bl_timeouts *,struct iwrl_bl_stream *);
+
 /* Write `image` as META_IMAGE1 to the radar's serial flash. */
 int iwrl_bl_download(const struct iwrl_port *port, const struct iwrl_bl_timeouts *t,
 		     const uint8_t *image, size_t image_len,

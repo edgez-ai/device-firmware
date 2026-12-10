@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+# Adapt the pinned component for this native-STA test without editing its checkout.
+get_filename_component(FIRMWARE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
+get_filename_component(TEST_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(HALOW_ROOT "${TEST_ROOT}/platforms/esp-halow/halow")
+file(READ "${HALOW_ROOT}/CMakeLists.txt" CONTENT)
+string(REPLACE "set(src)" "set(src \"${HALOW_ROOT}/mmhalow.c\")" CONTENT "${CONTENT}")
+string(REPLACE "set(inc)" "set(inc \"${HALOW_ROOT}\")" CONTENT "${CONTENT}")
+string(REPLACE "\${CMAKE_CURRENT_LIST_DIR}" "${HALOW_ROOT}" CONTENT "${CONTENT}")
+string(REPLACE "add_subdirectory(components)" "add_subdirectory(\"${HALOW_ROOT}/components\" \"${CMAKE_CURRENT_BINARY_DIR}/vendor_components\")" CONTENT "${CONTENT}")
+# Native STA uses the SDK Hostap implementation, not the private Mesh archives.
+string(REPLACE "edgez_mesh_sae mmpktmem shims mmutils morselib regdb" "mmpktmem shims mmutils morselib regdb" CONTENT "${CONTENT}")
+string(REPLACE "target_link_libraries(\${COMPONENT_TARGET} PUBLIC\n            edgez_halow_mesh_platform)" "# No private Mesh platform in this native-STA probe." CONTENT "${CONTENT}")
+cmake_language(EVAL CODE "${CONTENT}")
+if(NOT CMAKE_SCRIPT_MODE_FILE AND TARGET mmhostap)
+    # Keep the vendor AES helper separate from ESP-IDF's 2.4 GHz supplicant.
+    target_compile_definitions(mmhostap PRIVATE aes_unwrap=hc33_probe_aes_unwrap)
+endif()
+
+# Observe actual connected S1G Beacon IEs after the native datapath validated
+# the source BSSID and removed the optional S1G header fields. Read-only hook.
+if(NOT CMAKE_SCRIPT_MODE_FILE AND TARGET libmorse)
+ set(HC33_CONNECTION_SOURCE "${HALOW_ROOT}/components/mm-iot-sdk/framework/morselib/src/umac/connection/umac_connection.c")
+ file(READ "${HC33_CONNECTION_SOURCE}" HC33_CONNECTION_CONTENT)
+ set(HC33_BEACON_ANCHOR "    const struct dot11_ie_ecsa *ecsa_ie = ie_ecsa_find(ies, ies_len);")
+ string(FIND "${HC33_CONNECTION_CONTENT}" "${HC33_BEACON_ANCHOR}" HC33_BEACON_OFFSET)
+ if(HC33_BEACON_OFFSET EQUAL -1)
+  message(FATAL_ERROR "Connected Beacon parser changed; RX observer not applied")
+ endif()
+ string(REPLACE "${HC33_BEACON_ANCHOR}" "    extern void mmwlan_hc33_observe_beacon_ies(const uint8_t *, uint32_t);\n    mmwlan_hc33_observe_beacon_ies(ies, ies_len);\n${HC33_BEACON_ANCHOR}" HC33_CONNECTION_CONTENT "${HC33_CONNECTION_CONTENT}")
+ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/hc33_beacon_connection.c" "${HC33_CONNECTION_CONTENT}")
+ get_target_property(HC33_CORE_SOURCES libmorse SOURCES)
+ list(FIND HC33_CORE_SOURCES "${HC33_CONNECTION_SOURCE}" HC33_CONNECTION_INDEX)
+ if(HC33_CONNECTION_INDEX EQUAL -1)
+  message(FATAL_ERROR "Native connection source not found in libmorse")
+ endif()
+ list(REMOVE_ITEM HC33_CORE_SOURCES "${HC33_CONNECTION_SOURCE}")
+ set_property(TARGET libmorse PROPERTY SOURCES "${HC33_CORE_SOURCES};${CMAKE_CURRENT_BINARY_DIR}/hc33_beacon_connection.c")
+ target_include_directories(libmorse PRIVATE "${HALOW_ROOT}/components/mm-iot-sdk/framework/morselib/src/umac/connection")
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${HC33_CONNECTION_SOURCE}")
+endif()

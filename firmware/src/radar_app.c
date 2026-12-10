@@ -12,6 +12,11 @@
 #endif
 
 #include "radar_app.h"
+#include <zephyr/sys/atomic.h>
+#if defined(CONFIG_EZ_RADAR_OTA)
+#include "radar_update.h"
+#include "radar_ota_port.h"
+#endif
 #include "ble_prov.h"
 #include "halow_light.h"
 #ifdef RADAR_HALOW_CAMERA
@@ -33,6 +38,27 @@ LOG_MODULE_REGISTER(radar, CONFIG_RADAR_LOG_LEVEL);
 static k_thread_stack_t *radar_stack;
 static struct k_thread radar_thread;
 static K_MUTEX_DEFINE(status_lock);
+static atomic_t update_hold,update_paused;
+static bool radar_worker_started;
+void radar_app_update_hold(bool hold) {atomic_set(&update_hold,hold);if(hold) {
+#if !defined(CONFIG_RADAR_SIMULATE_PRESENCE)
+ radar_link_interrupt_wait();
+#endif
+ }}
+static void update_pausepoint(void) {
+ if(!atomic_get(&update_hold))return;
+ atomic_set(&update_paused,1);
+ while(atomic_get(&update_hold))k_msleep(10);
+ atomic_set(&update_paused,0);
+}
+int radar_app_update_acquire(void) {
+ if(!radar_worker_started)return -ENODEV;
+ radar_app_update_hold(true);
+ int64_t end=k_uptime_get()+3000;
+ while(!atomic_get(&update_paused) && k_uptime_get()<end)k_msleep(10);
+ return atomic_get(&update_paused)?0:-EBUSY;
+}
+
 static struct radar_status status;
 #if !defined(CONFIG_RADAR_SIMULATE_PRESENCE)
 static struct iwrl_stream stream;
@@ -241,6 +267,7 @@ static void read_reports(void)
 	int got;
 
 	for (;;) {
+		update_pausepoint();
 		int64_t now = k_uptime_get();
 
 		if (now >= deadline) {
@@ -315,6 +342,7 @@ static void read_results(void)
 	uint8_t chunk[64];
 
 	for (;;) {
+		update_pausepoint();
 		int got = port->read(port->ctx, chunk, sizeof(chunk), 200U);
 
 		if (got > 0) {
@@ -341,6 +369,7 @@ static void radar_thread_fn(void *a, void *b, void *c)
 	simulate_results();
 #elif defined(CONFIG_RADAR_CONFIGURE_SENSOR)
 	for (;;) {
+		update_pausepoint();
 		if (start_radar() == 0) {
 			read_reports();
 			LOG_WRN("no radar report in time; restarting the radar");
@@ -356,6 +385,7 @@ static void radar_thread_fn(void *a, void *b, void *c)
 	iwrl_stream_init(&stream);
 	LOG_INF("receive-only: waiting for radar autostart TLV 1101");
 	for (;;) {
+		update_pausepoint();
 		read_results();
 		LOG_WRN("no valid radar frame for %d ms; continuing receive-only",
 			CONFIG_RADAR_WATCHDOG_MS);
@@ -402,6 +432,9 @@ int radar_app_start(void)
 		return rc;
 	}
 #endif
+#if defined(CONFIG_EZ_RADAR_OTA)
+ if(radar_ota_recovery() && !radar_ota_port_capable())return -EHOSTDOWN;
+#endif
 	radar_stack = k_thread_stack_alloc(CONFIG_RADAR_THREAD_STACK_SIZE, 0);
 	if (!radar_stack) return -ENOMEM;
 #if !defined(CONFIG_RADAR_SIMULATE_PRESENCE)
@@ -412,6 +445,7 @@ int radar_app_start(void)
 		return rc;
 	}
 #endif
+	radar_worker_started=true;
 	k_thread_create(&radar_thread, radar_stack, CONFIG_RADAR_THREAD_STACK_SIZE,
 			radar_thread_fn, NULL, NULL, NULL, CONFIG_RADAR_THREAD_PRIORITY, 0,
 			K_NO_WAIT);

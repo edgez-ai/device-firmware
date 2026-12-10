@@ -17,6 +17,9 @@ struct radar_status {
 	uint32_t restarts;         /* retained status field; zero in receive-only mode */
 };
 
+void radar_app_update_hold(bool hold);
+int radar_app_update_acquire(void);
+
 /* Start the supervisor thread. */
 int radar_app_start(void);
 

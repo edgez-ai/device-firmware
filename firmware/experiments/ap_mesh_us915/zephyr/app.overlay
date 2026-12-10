@@ -1,0 +1,2 @@
+/* Leave the external radar/camera UART unused in this radio-only test. */
+&uart22 { status = "disabled"; };

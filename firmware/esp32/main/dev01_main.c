@@ -216,6 +216,14 @@ esp_err_t dev01_request_wifi(const dev01_wifi_t *wifi) {
   }
   return ESP_OK;
 }
+void dev01_sleep_reconnect(void) {
+  dev01_wifi_t wifi;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  wifi = active;
+  xSemaphoreGive(lock);
+  (void)dev01_request_wifi(&wifi);
+  memset(&wifi, 0, sizeof(wifi));
+}
 static void reboot_task(void *arg) {
   vTaskDelay(pdMS_TO_TICKS(500));
   if (arg) {

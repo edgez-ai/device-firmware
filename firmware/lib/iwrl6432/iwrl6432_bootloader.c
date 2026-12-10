@@ -1,5 +1,6 @@
 /* IWRL6432 ROM UART bootloader client. See iwrl6432_bootloader.h. */
 #include <string.h>
+#include <stdbool.h>
 
 #include "iwrl6432_bootloader.h"
 
@@ -38,10 +39,9 @@ static int send_packet(const struct iwrl_port *port, const uint8_t *payload, siz
 	header[3] = checksum;
 
 	rc = port->write(port->ctx, header, sizeof(header));
-	if (rc < 0) {
-		return rc;
-	}
-	return port->write(port->ctx, payload, len);
+	if (rc != 0) return rc < 0 ? rc : IWRL_ERR_ARGUMENT;
+ rc=port->write(port->ctx,payload,len);
+ return rc<=0?rc:IWRL_ERR_ARGUMENT;
 }
 
 static int read_exact(const struct iwrl_port *port, uint8_t *data, size_t len,
@@ -63,32 +63,13 @@ static int read_exact(const struct iwrl_port *port, uint8_t *data, size_t len,
 	return IWRL_OK;
 }
 
-/* The answer is: length (2), checksum (1), 0x00, then ACK or NACK. The first
- * four bytes are skipped unseen, as arprog does: the checksum byte of an ACK
- * frame is itself 0xCC. */
-static int read_ack(const struct iwrl_port *port, uint32_t timeout_ms)
+/* TI SWRU599C section4.6.3: 0004, checksum, 00, status. */
+static int read_ack(const struct iwrl_port *port,uint32_t timeout_ms)
 {
-	uint8_t byte[4];
-	unsigned int guard;
-	int rc;
-
-	rc = read_exact(port, byte, 4U, timeout_ms);
-	if (rc != IWRL_OK) {
-		return rc;
-	}
-	for (guard = 0U; guard < 64U; guard++) {
-		rc = read_exact(port, byte, 1U, timeout_ms);
-		if (rc != IWRL_OK) {
-			return rc;
-		}
-		if (byte[0] == BL_ACK) {
-			return IWRL_OK;
-		}
-		if (byte[0] == BL_NACK) {
-			return IWRL_ERR_NACK;
-		}
-	}
-	return IWRL_ERR_TIMEOUT;
+ uint8_t frame[5];int rc=read_exact(port,frame,sizeof(frame),timeout_ms);
+ if(rc)return rc;
+ if(frame[0] || frame[1]!=4 || frame[3] || frame[2]!=frame[4])return IWRL_ERR_NACK;
+ return frame[4]==BL_ACK?0:frame[4]==BL_NACK?IWRL_ERR_NACK:IWRL_ERR_NACK;
 }
 
 static int command(const struct iwrl_port *port, const uint8_t *payload, size_t len,
@@ -113,6 +94,7 @@ int iwrl_bl_connect(const struct iwrl_port *port, const struct iwrl_bl_timeouts 
 		    unsigned int attempts)
 {
 	static const uint8_t ping[] = { BL_OP_PING };
+ if(!port || !port->write || !port->read || !port->flush_rx || !t || !attempts)return IWRL_ERR_ARGUMENT;
 	int rc = IWRL_ERR_TIMEOUT;
 	unsigned int attempt;
 
@@ -126,49 +108,52 @@ int iwrl_bl_connect(const struct iwrl_port *port, const struct iwrl_bl_timeouts 
 	return rc;
 }
 
-int iwrl_bl_download(const struct iwrl_port *port, const struct iwrl_bl_timeouts *t,
-		     const uint8_t *image, size_t image_len,
-		     iwrl_bl_progress_fn progress, void *user)
+
+int iwrl_bl_begin(const struct iwrl_port *port,const struct iwrl_bl_timeouts *t,size_t size,struct iwrl_bl_stream *s)
 {
-	uint8_t packet[1U + IWRL_BL_CHUNK_SIZE];
-	size_t offset = 0U;
-	int rc;
-
-	if ((image == NULL) || (image_len == 0U) || (image_len >= IWRL_BL_MAX_IMAGE_SIZE)) {
-		return IWRL_ERR_ARGUMENT;
-	}
-
-	/* START_DOWNLOAD: size, storage, file id, mirror enabled (0). */
-	packet[0] = BL_OP_START_DOWNLOAD;
-	put_be32(&packet[1], (uint32_t)image_len);
-	put_be32(&packet[5], BL_STORAGE_SFLASH);
-	put_be32(&packet[9], BL_FILE_META_IMAGE1);
-	put_be32(&packet[13], 0U);
-	port->flush_rx(port->ctx);
-	rc = command(port, packet, 17U, t->erase_ms);
-	if (rc != IWRL_OK) {
-		return rc;
-	}
-
-	while (offset < image_len) {
-		size_t chunk = image_len - offset;
-
-		if (chunk > IWRL_BL_CHUNK_SIZE) {
-			chunk = IWRL_BL_CHUNK_SIZE;
-		}
-		packet[0] = BL_OP_SEND_DATA;
-		memcpy(&packet[1], &image[offset], chunk);
-		rc = command(port, packet, 1U + chunk, t->chunk_ms);
-		if (rc != IWRL_OK) {
-			return rc;
-		}
-		offset += chunk;
-		if (progress != NULL) {
-			progress(offset, image_len, user);
-		}
-	}
-
-	packet[0] = BL_OP_FILE_CLOSE;
-	put_be32(&packet[1], BL_FILE_META_IMAGE1);
-	return command(port, packet, 5U, t->erase_ms);
+ uint8_t packet[17];
+ if(!port || !t || !s || !size || size>=IWRL_BL_MAX_IMAGE_SIZE)return IWRL_ERR_ARGUMENT;
+ *s=(struct iwrl_bl_stream){.size=size,.failed=1};
+ packet[0]=BL_OP_START_DOWNLOAD;put_be32(packet+1,(uint32_t)size);
+ put_be32(packet+5,BL_STORAGE_SFLASH);put_be32(packet+9,BL_FILE_META_IMAGE1);put_be32(packet+13,0);
+ port->flush_rx(port->ctx);int rc=command(port,packet,sizeof(packet),t->erase_ms);
+ if(!rc)s->failed=0;return rc;
+}
+int iwrl_bl_write(const struct iwrl_port *port,const struct iwrl_bl_timeouts *t,struct iwrl_bl_stream *s,const uint8_t *data,size_t len)
+{
+ uint8_t packet[1+IWRL_BL_CHUNK_SIZE];
+ if(!port || !t || !s || s->failed || s->sent>s->size || !data || !len || len>s->size-s->sent)return IWRL_ERR_ARGUMENT;
+ while(len) {
+  size_t n=len>IWRL_BL_CHUNK_SIZE?IWRL_BL_CHUNK_SIZE:len;
+  packet[0]=BL_OP_SEND_DATA;memcpy(packet+1,data,n);
+  int rc=command(port,packet,n+1,t->chunk_ms);
+  if(rc) {s->failed=1;return rc;}
+  s->sent+=n;data+=n;len-=n;
+ }
+ return 0;
+}
+int iwrl_bl_finish(const struct iwrl_port *port,const struct iwrl_bl_timeouts *t,struct iwrl_bl_stream *s)
+{
+ uint8_t packet[5]={BL_OP_FILE_CLOSE};
+ if(!port || !t || !s || s->failed || s->sent!=s->size)return IWRL_ERR_ARGUMENT;
+ put_be32(packet+1,BL_STORAGE_SFLASH);s->failed=1;
+ int rc=command(port,packet,sizeof(packet),t->erase_ms);if(rc)return rc;
+ const uint8_t query=0x23;uint8_t response[11];
+ rc=send_packet(port,&query,1);if(rc)return rc;
+ rc=read_exact(port,response,sizeof(response),t->erase_ms);if(rc)return rc;
+ if(response[0] || response[1]!=10)return IWRL_ERR_NACK;
+ uint8_t sum=0;bool error=false;
+ for(unsigned i=3;i<sizeof(response);++i) {sum=(uint8_t)(sum+response[i]);if(response[i])error=true;}
+ return sum!=response[2] || error?IWRL_ERR_NACK:0;
+}
+int iwrl_bl_download(const struct iwrl_port *port,const struct iwrl_bl_timeouts *t,const uint8_t *image,size_t len,iwrl_bl_progress_fn progress,void *user)
+{
+ if(!image)return IWRL_ERR_ARGUMENT;
+ struct iwrl_bl_stream s;int rc=iwrl_bl_begin(port,t,len,&s);if(rc)return rc;
+ while(s.sent<len) {
+  size_t n=len-s.sent;if(n>IWRL_BL_CHUNK_SIZE)n=IWRL_BL_CHUNK_SIZE;
+  rc=iwrl_bl_write(port,t,&s,image+s.sent,n);if(rc)return rc;
+  if(progress)progress(s.sent,len,user);
+ }
+ return iwrl_bl_finish(port,t,&s);
 }

@@ -38,7 +38,7 @@
         <Type>Integer</Type>
         <RangeEnumeration></RangeEnumeration>
         <Units></Units>
-        <Description><![CDATA[0 idle, 1 pending, 2 sleeping, 3 waking. Resources are unreachable while asleep. The nRF54L15 retains RAM and waits for the timer or an enabled IMU interrupt.]]></Description>
+        <Description><![CDATA[0 idle, 1 pending, 2 sleeping, 3 waking. Resources are unreachable while asleep. For resource0, nRF54L15 retains RAM and waits for the timer or an enabled IMU interrupt. Resource12 resets the MCU on wake.]]></Description>
       </Item>
       <Item ID="3">
         <Name>Last Result</Name>
@@ -58,7 +58,7 @@
         <Type>Integer</Type>
         <RangeEnumeration></RangeEnumeration>
         <Units></Units>
-        <Description><![CDATA[Number of successful WNM entries followed by an exit attempt since boot.]]></Description>
+        <Description><![CDATA[Number of WNM entries followed by an exit attempt, plus completed MCU deep-sleep wakes. The cold-sleep checkpoint preserves this count across its wake reset.]]></Description>
       </Item>
       <Item ID="5">
         <Name>Last Entry Time</Name>
@@ -78,7 +78,7 @@
         <Type>Integer</Type>
         <RangeEnumeration></RangeEnumeration>
         <Units>ms</Units>
-        <Description><![CDATA[Time spent in the most recent WNM exit attempt.]]></Description>
+        <Description><![CDATA[Time spent in the most recent WNM exit attempt. Cleared on nRF System OFF wake; ESP32 reports cold boot reconnect time.]]></Description>
       </Item>
       <Item ID="7">
         <Name>Last Sleep Time</Name>
@@ -88,7 +88,7 @@
         <Type>Integer</Type>
         <RangeEnumeration></RangeEnumeration>
         <Units>ms</Units>
-        <Description><![CDATA[Measured interval from successful WNM entry to exit start, excluding negotiation time.]]></Description>
+        <Description><![CDATA[WNM interval from entry to exit start, or MCU deep-sleep interval through wake reset; excludes cold boot network reassociation.]]></Description>
       </Item>
       <Item ID="8">
         <Name>IMU Wake Mode</Name>
@@ -98,7 +98,7 @@
         <Type>Integer</Type>
         <RangeEnumeration>0..2</RangeEnumeration>
         <Units></Units>
-        <Description><![CDATA[0 disabled (default, timer only); 1 motion; 2 six-direction orientation. Saved persistently. Changes are accepted only while idle. The first timer or IMU event ends sleep; no gyroscope verification or BLE provisioning is started.]]></Description>
+        <Description><![CDATA[0 disabled (default, timer only); 1 motion; 2 six-direction orientation. Saved persistently. Changes are accepted only while idle. Shared by resource0 and resource12 on nRF54L15. The first timer or IMU event ends sleep; no gyroscope verification or BLE provisioning is started.]]></Description>
       </Item>
       <Item ID="9">
         <Name>IMU Motion Threshold</Name>
@@ -129,6 +129,14 @@
         <RangeEnumeration>0..3</RangeEnumeration>
         <Units></Units>
         <Description><![CDATA[0 none since latest Execute; 1 timer; 2 IMU motion; 3 IMU orientation. A latched IMU event takes priority if the timer expires simultaneously.]]></Description>
+      </Item>
+      <Item ID="12">
+        <Name>MCU Deep Sleep</Name>
+        <Operations>E</Operations>
+        <MultipleInstances>Single</MultipleInstances>
+        <Mandatory>Optional</Mandatory>
+        <Type></Type><RangeEnumeration></RangeEnumeration><Units></Units>
+        <Description><![CDATA[Execute without arguments. After 2.04 response, a two-second grace and transaction drain, cleanly shuts down HaLow and enters true MCU deep sleep. Reuses Sleep Duration resource1 (1..86400 seconds). nRF54L15 uses GRTC System OFF wake plus the SAME IMU mode/thresholds in resources8..10; latched IMU wins simultaneous timer expiry. ESP32 uses RTC timer and active-low USER button; its existing profile has no IMU backend. Wake resets the MCU and reloads saved SSID/password/country/identity for full scan/authentication/association, never WNM fast resume. Credentials are not erased. Unsupported wake configurations and busy OTA are rejected; preparation failures are reported in resource3, never replaced with light sleep. Acceptance is not proof of physical sleep.]]></Description>
       </Item>
     </Resources>
     <Description2><![CDATA[31026 is an EdgeZ vendor object identifier; this is not a registered OMA standard object.]]></Description2>

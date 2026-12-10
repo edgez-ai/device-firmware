@@ -11,3 +11,6 @@ void dev01_sleep_step(lwm2m_context_t *ctx, bool online);
 
 void dev01_sleep_boot(void);
 void dev01_sleep_online(void);
+
+/* Retry saved credentials after an aborted cold-sleep shutdown. */
+void dev01_sleep_reconnect(void);

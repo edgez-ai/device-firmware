@@ -1,3 +1,6 @@
+#if defined(CONFIG_EZ_RADAR_OTA)
+#include "radar_update.h"
+#endif
 /* SPDX-License-Identifier: Apache-2.0
  * ESP-IDF-compatible provisioning on Zephyr. Settings/ZMS and bt_disable
  * lifecycle follow template-offgrid-tracker; the wire format is Protocomm. */
@@ -639,6 +642,10 @@ static void held_reset(struct k_work *work)
 	bool configured = have_active;
 	k_mutex_unlock(&config_lock);
 	if (!configured) { (void)k_work_submit(&start_work); return; }
+#if defined(CONFIG_EZ_RADAR_OTA)
+ if(radar_update_busy())return;
+#endif
+
 	int rc = ez_prov_forget_network();
 	last_error = rc;
 	if (rc && rc != -ENOENT) return;

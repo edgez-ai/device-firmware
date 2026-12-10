@@ -15,6 +15,11 @@
 
 #include "iwrl6432_port.h"
 
+void radar_link_interrupt_wait(void);
+void radar_link_update_owner(bool owned);
+int radar_link_bootloader_enter(void);
+int radar_link_bootloader_exit(void);
+
 /* Start receive-only radar or prepare the link for CLI configuration. */
 int radar_link_init(void);
 

@@ -9,7 +9,17 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
-static bool imu_armed, imu_fired, fire_during_entry;
+static bool imu_armed;
+static int deep_error, deep_calls;
+static bool ota_busy;
+bool radar_update_busy(void) { return ota_busy; }
+int halow_deep_sleep_validate(uint32_t seconds) { assert(seconds >= 1 && seconds <= 86400); return deep_error; }
+int halow_deep_sleep_enter(uint32_t seconds, uint32_t cycles) {
+ (void)cycles; assert(seconds == 20);
+ assert(imu_armed == (imu_wake_config_get().mode != 0));
+ ++deep_calls; return -EIO;
+}
+static bool imu_fired, fire_during_entry;
 static int arm_error, disarm_error, save_error, wakes;
 static uint8_t stored[8];
 static bool have_stored;
@@ -231,7 +241,46 @@ int main(void) {
     int count = 0; lwm2m_data_t *data = NULL;
     assert(halow_sleep.readFunc(&ctx,0,&count,&data,&halow_sleep) == COAP_205_CONTENT && count == 11 && data[0].id == 1);
     free(data); count = 0; data = NULL;
-    assert(halow_sleep.discoverFunc(&ctx,0,&count,&data,&halow_sleep) == COAP_205_CONTENT && count == 12 && data[0].id == 0);
+    assert(halow_sleep.discoverFunc(&ctx,0,&count,&data,&halow_sleep) == COAP_205_CONTENT && count == 13 && data[0].id == 0);
     free(data); assert(resumes == enters);
+    /* Cold Execute validates before acceptance, and is deferred just like WNM.
+     * Same duration and IMU config are armed; no WNM entry on cold path. */
+    ota_busy = true;
+    assert(halow_sleep.executeFunc(&ctx,0,12,NULL,0,&halow_sleep) == COAP_503_SERVICE_UNAVAILABLE);
+    ota_busy = false;
+    assert(halow_sleep.executeFunc(&ctx,0,12,NULL,0,&halow_sleep) == COAP_204_CHANGED);
+    ota_busy = true;
+    assert(halow_sleep_step(&ctx,true) == -1 && read_value(&ctx,3) == -EBUSY && !deep_calls);
+    ota_busy = false;
+    deep_error = -ENOTSUP;
+    assert(halow_sleep.executeFunc(&ctx,0,12,NULL,0,&halow_sleep) == COAP_405_METHOD_NOT_ALLOWED);
+    deep_error = 0; prior = enters;
+    assert(halow_sleep.executeFunc(&ctx,0,12,(uint8_t *)"0",1,&halow_sleep) == COAP_400_BAD_REQUEST);
+    for (unsigned mode=0; mode<=2; ++mode) {
+      assert(write_resource(&ctx,8,mode) == COAP_204_CHANGED);
+      assert(halow_sleep.executeFunc(&ctx,0,12,NULL,0,&halow_sleep) == COAP_204_CHANGED);
+      assert(deep_calls == (int)mode && !imu_armed); /* callback has no sleep side effects */
+      assert(halow_sleep_step(&ctx,true) == 2000 && deep_calls == (int)mode);
+      now += 2000;
+      ctx.transactionList = (void *)1;
+      assert(halow_sleep_step(&ctx,true) == 100 && deep_calls == (int)mode);
+      ctx.transactionList = NULL;
+      assert(halow_sleep_step(&ctx,true) == -1 && deep_calls == (int)mode+1 && !imu_armed);
+      assert(enters == prior && read_value(&ctx,3) == -EIO);
+    }
+    halow_sleep_cold_woke(20, 12, 3, 987);
+    assert(read_value(&ctx,1)==20 && read_value(&ctx,4)==13 && read_value(&ctx,11)==3 && read_value(&ctx,7)==987);
+    struct halow_sleep_exchange cold_key={.mid=0x6789,.length=1,.valid=1,.token={0x22}};
+    halow_sleep_exchange_restore(&cold_key);
+    halow_sleep_forget_requests(); /* Native context rebuild after cold wake. */
+    uint8_t replay[]={0x41,2,0x67,0x89,0x22};
+    halow_sleep_request_begin((void *)99,replay,sizeof(replay));
+    assert(halow_sleep.executeFunc(&ctx,0,12,NULL,0,&halow_sleep)==COAP_204_CHANGED);
+    assert(!halow_sleep_pending()); /* Old command accepted without repeating sleep. */
+    halow_sleep_request_end();
+    now+=300001;
+    halow_sleep_request_begin((void *)99,replay,sizeof(replay));
+    assert(halow_sleep.executeFunc(&ctx,0,12,NULL,0,&halow_sleep)==COAP_204_CHANGED && halow_sleep_pending());
+    halow_sleep_request_end();
     puts("WNM object timing, AP negotiation, TX drain and failure recovery passed");
 }

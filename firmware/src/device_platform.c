@@ -1,3 +1,6 @@
+#if defined(CONFIG_EZ_RADAR_OTA)
+#include "radar_update.h"
+#endif
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "device_platform.h"
 #include "sensors_hw.h"
@@ -64,6 +67,9 @@ uint32_t board_memory_free_kb(void)
 }
 static void reboot_work_handler(struct k_work *work)
 {
+#if defined(CONFIG_EZ_RADAR_OTA)
+ if(radar_update_busy()) {atomic_clear(&reboot_pending);return;}
+#endif
 	(void)work;
 	if (atomic_get(&reboot_pending) == 2) {
 #if defined(CONFIG_EZ_DEV54_BLE_PROV)
@@ -76,6 +82,10 @@ static void reboot_work_handler(struct k_work *work)
 K_WORK_DELAYABLE_DEFINE(reboot_work, reboot_work_handler);
 int board_device_reboot(bool factory_reset)
 {
+#if defined(CONFIG_EZ_RADAR_OTA)
+ if(radar_update_busy())return -EBUSY;
+#endif
+
 	if (!atomic_cas(&reboot_pending, 0, factory_reset ? 2 : 1)) return -EBUSY;
 	/* Allow the 2.04 response to be transmitted before resetting. */
 	int rc = k_work_schedule(&reboot_work, K_MSEC(500));

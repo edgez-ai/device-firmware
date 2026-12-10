@@ -3,6 +3,7 @@
 #include "halow_hardware.h"
 #include "geofence.h"
 #include "device_event.h"
+#include "radar_update.h"
 /* LwM2M over WPA3 HaLow, using either UDP or the MAC transport. */
 #ifdef RADAR_HALOW_LIGHT
 #include <errno.h>
@@ -571,6 +572,7 @@ static void run(void *unused1, void *unused2, void *unused3)
 {
 	struct link_session link = {.fd = -1};
 	lwm2m_context_t *ctx = NULL;
+	if (hardware_mode_get() == HARDWARE_RADAR) radar_update_init();
 	if (geofence_platform_init()) LOG_ERR("Geofence storage load failed; definitions unavailable");
 	lwm2m_object_t *common_objects[] = {
 		NULL,
@@ -592,7 +594,7 @@ static void run(void *unused1, void *unused2, void *unused3)
 #endif
         &halow_hardware, &geofence_object, &device_event_object,
     };
-    lwm2m_object_t *objects[ARRAY_SIZE(common_objects) + 2];
+    lwm2m_object_t *objects[ARRAY_SIZE(common_objects) + 3];
     memcpy(objects, common_objects, sizeof(common_objects));
     unsigned object_count = ARRAY_SIZE(common_objects);
     switch (hardware_mode_get()) {
@@ -601,6 +603,7 @@ static void run(void *unused1, void *unused2, void *unused3)
         objects[object_count++] = &halow_gps_location;
         objects[object_count++] = &halow_gps_control; break;
     case HARDWARE_RADAR:
+        objects[object_count++] = &radar_update_object;
         objects[object_count++] = &radar_presence;
         objects[object_count++] = &radar_distance; break;
     default: break;
@@ -737,6 +740,7 @@ static void run(void *unused1, void *unused2, void *unused3)
 			if (ctx != NULL) lwm2m_resource_value_changed(ctx, &distance_uri);
 		}
 #endif
+		if (hardware_mode_get() == HARDWARE_RADAR) radar_update_step(ctx);
 		process_button(ctx);
 
 #if defined(CONFIG_EZ_DEV54_UART_GPS)

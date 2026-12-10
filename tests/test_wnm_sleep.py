@@ -16,7 +16,7 @@ class WnmSleep(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp)/'wnm-sleep'
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
-                '-fsanitize=address,undefined','-DLWM2M_CLIENT_MODE','-DCONFIG_EZ_DEV54_IMU_WAKE=1','-DRADAR_HALOW_LIGHT',
+                '-fsanitize=address,undefined','-DLWM2M_CLIENT_MODE','-DCONFIG_EZ_DEV54_IMU_WAKE=1','-DRADAR_HALOW_LIGHT','-DCONFIG_EZ_RADAR_OTA=1',
                 *(['-DCONFIG_EZ_DEV54_WNM_PARK_PINS=1'] if parking else []),
                 '-I'+str(ROOT/'tests/native/wnm_platform'), '-I'+str(ROOT/'tests/native'),
                 '-I'+str(ROOT/'firmware/src'), '-I'+str(ROOT/'third_party/wakaama/include'),

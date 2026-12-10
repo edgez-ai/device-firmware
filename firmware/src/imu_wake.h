@@ -16,3 +16,6 @@ int imu_wake_config_set(const struct imu_wake_config *);
 int board_imu_wake_arm(const struct imu_wake_config *, void (*notify)(void));
 int board_imu_wake_disarm(void);
 bool board_imu_wake_fired(void);
+
+/* After shared arm: replace edge IRQ with level SENSE for System OFF. */
+int board_imu_wake_system_off(void);

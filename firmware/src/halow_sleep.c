@@ -2,6 +2,9 @@
  * Vendor object 31026: one-shot WNM deep sleep over the existing DTIM link.
  */
 #include "halow_sleep.h"
+#if defined(CONFIG_EZ_RADAR_OTA)
+#include "radar_update.h"
+#endif
 #include "imu_wake.h"
 #if defined(CONFIG_EZ_DEV54_IMU_WAKE)
 #include "halow_light.h"
@@ -12,13 +15,15 @@
 #include <zephyr/kernel.h>
 
 #define OBJECT_ID 31026
-#define RESOURCE_COUNT 12
+#define RESOURCE_COUNT 13
+#define DEEP_SLEEP_RESOURCE 12
 #define RESPONSE_GRACE_MS 2000
 #define DRAIN_LIMIT_MS 10000
 
 enum sleep_state { IDLE, PENDING, SLEEPING, WAKING };
 static enum sleep_state state;
 static int64_t duration_s = 60, requested_s, deadline, drain_deadline, sleep_started;
+static bool cold_sleep;
 static int last_result;
 static uint32_t cycles;
 static int64_t entry_ms, exit_ms, slept_ms;
@@ -29,6 +34,7 @@ static struct request_key {
     uint8_t token[8], token_length;
 } request, accepted;
 static int64_t accepted_until;
+static bool cold_retransmission_guard;
 static int wake_reason;
 #if defined(CONFIG_EZ_DEV54_IMU_WAKE)
 static bool imu_armed;
@@ -73,15 +79,40 @@ void halow_sleep_request_begin(void *peer, const uint8_t *packet, size_t length)
     request.valid = true;
 }
 void halow_sleep_request_end(void) { request.valid = false; }
-void halow_sleep_forget_requests(void) { request.valid = accepted.valid = false; }
+void halow_sleep_forget_requests(void) {
+    request.valid = false;
+    /* Initial cold-boot context creation must not erase the reset-surviving
+     * one-shot guard. Its exchange lifetime is still bounded below. */
+    if (!cold_retransmission_guard) accepted.valid = false;
+}
+void halow_sleep_exchange_save(struct halow_sleep_exchange *key)
+{
+    memset(key, 0, sizeof(*key));
+    key->valid = accepted.valid; key->mid = accepted.mid;
+    key->length = accepted.token_length;
+    memcpy(key->token, accepted.token, sizeof(key->token));
+}
+void halow_sleep_exchange_restore(const struct halow_sleep_exchange *key)
+{
+    if (!key->valid || key->length > 8) return;
+    accepted.valid = true; accepted.mid = key->mid; accepted.token_length = key->length;
+    memcpy(accepted.token, key->token, 8);
+    accepted_until = k_uptime_get() + 300000;
+    cold_retransmission_guard = true;
+}
 static bool repeated_request(void)
 {
     return request.valid && accepted.valid && k_uptime_get() < accepted_until &&
-        request.peer == accepted.peer && request.mid == accepted.mid &&
+        (cold_retransmission_guard || request.peer == accepted.peer) && request.mid == accepted.mid &&
         request.token_length == accepted.token_length &&
         !memcmp(request.token, accepted.token, request.token_length);
 }
 
+void halow_sleep_cold_woke(uint32_t seconds, uint32_t count, int reason, int64_t elapsed)
+{
+    duration_s = seconds; cycles = count + 1; wake_reason = reason;
+    slept_ms = elapsed; state = IDLE; last_result = reason ? 0 : -EIO;
+}
 bool halow_sleep_pending(void) { return state == PENDING; }
 bool halow_sleep_active(void) { return state == SLEEPING || state == WAKING; }
 static void changed(lwm2m_context_t *ctx, uint16_t resource)
@@ -94,7 +125,7 @@ static void changed(lwm2m_context_t *ctx, uint16_t resource)
 static void finished(lwm2m_context_t *ctx, int result)
 {
     state = IDLE; last_result = result;
-    for (uint16_t r = 2; r < RESOURCE_COUNT; ++r) changed(ctx, r);
+    for (uint16_t r = 2; r < DEEP_SLEEP_RESOURCE; ++r) changed(ctx, r);
 }
 static int remaining(int64_t until)
 {
@@ -103,6 +134,9 @@ static int remaining(int64_t until)
 }
 int halow_sleep_step(lwm2m_context_t *ctx, bool online)
 {
+    #if defined(CONFIG_EZ_RADAR_OTA)
+    if(radar_update_busy() && state==PENDING) {finished(ctx, -EBUSY);return -1;}
+#endif
     if (state == IDLE) return -1;
     if (state == SLEEPING) {
         /* DHCP/server/AP state can expire while the radio is deliberately off.
@@ -128,6 +162,15 @@ int halow_sleep_step(lwm2m_context_t *ctx, bool online)
     if (ctx->transactionList) {
         if (!remaining(drain_deadline)) { finished(ctx, -EBUSY); return -1; }
         return 100;
+    }
+    if (cold_sleep) {
+        /* Execute already returned; native packet handling sent its response. */
+        int rc = arm_wake();
+        if (!rc) rc = halow_deep_sleep_enter((uint32_t)requested_s, cycles);
+        int cleanup = disarm_wake();
+        if (!rc) rc = cleanup;
+        finished(ctx, rc ? rc : -EIO); /* A real System OFF never returns. */
+        return -1;
     }
     int64_t start = k_uptime_get();
     int rc = arm_wake();
@@ -164,9 +207,9 @@ static uint8_t read_sleep(lwm2m_context_t *ctx, uint16_t instance, int *count,
 {
     if (!*count) {
         if (instance) return COAP_404_NOT_FOUND;
-        *data = lwm2m_data_new(RESOURCE_COUNT - 1);
+        *data = lwm2m_data_new(RESOURCE_COUNT - 2);
         if (!*data) return COAP_500_INTERNAL_SERVER_ERROR;
-        *count = RESOURCE_COUNT - 1;
+        *count = RESOURCE_COUNT - 2;
         for (int i = 0; i < *count; ++i) (*data)[i].id = i + 1;
     }
     uint8_t rc = discover(ctx, instance, count, data, object);
@@ -174,7 +217,7 @@ static uint8_t read_sleep(lwm2m_context_t *ctx, uint16_t instance, int *count,
     for (int i = 0; i < *count; ++i) {
         lwm2m_data_t *r = &(*data)[i];
         switch (r->id) {
-        case 0: return COAP_405_METHOD_NOT_ALLOWED;
+        case 0: case DEEP_SLEEP_RESOURCE: return COAP_405_METHOD_NOT_ALLOWED;
         case 1: lwm2m_data_encode_int(duration_s, r); break;
         case 2: lwm2m_data_encode_int(state, r); break;
         case 3: lwm2m_data_encode_int(last_result, r); break;
@@ -242,14 +285,23 @@ static uint8_t execute_sleep(lwm2m_context_t *ctx, uint16_t instance, uint16_t r
 {
     (void)buffer; (void)object;
     if (instance || resource >= RESOURCE_COUNT) return COAP_404_NOT_FOUND;
-    if (resource) return COAP_405_METHOD_NOT_ALLOWED;
+    if (resource != 0 && resource != DEEP_SLEEP_RESOURCE) return COAP_405_METHOD_NOT_ALLOWED;
     if (length) return COAP_400_BAD_REQUEST;
-    if (repeated_request()) return COAP_204_CHANGED;
+    if (repeated_request() && (!cold_retransmission_guard || resource == DEEP_SLEEP_RESOURCE)) return COAP_204_CHANGED;
     if (state != IDLE || !ctx) return COAP_503_SERVICE_UNAVAILABLE;
+#if defined(CONFIG_EZ_RADAR_OTA)
+    if (radar_update_busy()) return COAP_503_SERVICE_UNAVAILABLE;
+#endif
+    if (resource == DEEP_SLEEP_RESOURCE) {
+        int rc = halow_deep_sleep_validate((uint32_t)duration_s);
+        if (rc) return rc == -ENOTSUP ? COAP_405_METHOD_NOT_ALLOWED : COAP_503_SERVICE_UNAVAILABLE;
+    }
+    cold_sleep = resource == DEEP_SLEEP_RESOURCE;
     /* The normal Wakaama handler sends 2.04 before step can negotiate WNM.
      * Snapshot duration; no radio, delays, or teardown inside Execute. */
     requested_s = duration_s;
     accepted = request;
+    cold_retransmission_guard = false;
     /* Keep the one-shot result across the sleeping interval and the CoAP
      * exchange lifetime after wake, including AP-buffered retransmissions. */
     accepted_until = k_uptime_get() + (requested_s + 300) * 1000;

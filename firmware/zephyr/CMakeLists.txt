@@ -101,7 +101,14 @@ endif()
 if(DEFINED ENV{ZEPHYR_BASE} AND EXISTS "$ENV{ZEPHYR_BASE}/scripts/build/gen_kobject_list.py")
   set(GEN_KOBJECT_LIST "$ENV{ZEPHYR_BASE}/scripts/build/gen_kobject_list.py" CACHE FILEPATH "Zephyr kobject generator" FORCE)
 endif()
+# Apply OTA crypto resource budgets after BLE's baseline crypto settings.
+if(RADAR_HALOW_LIGHT)
+ list(APPEND EXTRA_CONF_FILE "${CMAKE_CURRENT_LIST_DIR}/radar_ota.conf")
+endif()
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+if(CONFIG_EZ_RADAR_OTA)
+ zephyr_include_directories("${RADAR_NRF54_DIR}/compat/radar_tls")
+endif()
 project(ez_dev54)
 
 if(NOT CONFIG_WIFI_MORSEMICRO)
@@ -191,13 +198,17 @@ if(RADAR_HALOW_LIGHT)
   target_link_libraries(app PRIVATE halow_wakaama)
   target_compile_definitions(app PRIVATE RADAR_HALOW_LIGHT)
   target_sources(app PRIVATE "${RADAR_NRF54_DIR}/src/halow_light.c"
+    "${RADAR_NRF54_DIR}/src/radar_update.c" "${RADAR_NRF54_DIR}/src/radar_package.c"
+    "${RADAR_NRF54_DIR}/src/radar_transfer.c" "${RADAR_NRF54_DIR}/src/radar_ota_zephyr.c"
+    "${RADAR_NRF54_DIR}/src/radar_ota_port.c" "${RADAR_NRF54_DIR}/src/radar_tls_threads.c" "${RADAR_NRF54_DIR}/lib/iwrl6432/iwrl6432_bootloader.c"
     "${RADAR_NRF54_DIR}/src/geofence.c" "${RADAR_NRF54_DIR}/src/geofence_geometry.c" "${RADAR_NRF54_DIR}/src/device_event.c" "${RADAR_NRF54_DIR}/src/geofence_store_zephyr.c")
   if(CONFIG_EZ_DEV54_CONNECTION_WATCHDOG)
     target_sources(app PRIVATE "${RADAR_NRF54_DIR}/src/halow_connection.c")
   endif()
   if(CONFIG_EZ_DEV54_WNM_SLEEP)
     target_sources(app PRIVATE "${RADAR_NRF54_DIR}/src/halow_sleep.c"
-      "${RADAR_NRF54_DIR}/src/halow_wnm.c")
+      "${RADAR_NRF54_DIR}/src/halow_wnm.c"
+      "${RADAR_NRF54_DIR}/src/halow_deep_sleep.c")
   endif()
   if(CONFIG_EZ_DEV54_IMU_WAKE)
     target_sources(app PRIVATE "${RADAR_NRF54_DIR}/src/imu_wake_config.c")
@@ -266,4 +277,35 @@ endif()
 
 if(CONFIG_EZ_DEV54_BLE_COMPANION)
   include("${RADAR_NRF54_DIR}/cmake/zephyr_companion_mesh.cmake")
+endif()
+
+if(CONFIG_EZ_RADAR_OTA)
+ set(EZ_RADAR_OTA_PUBLIC_KEY "" CACHE FILEPATH "External P256 PUBLIC key PEM")
+ set(EZ_RADAR_OTA_CA_CERT "" CACHE FILEPATH "HTTPS CA PEM")
+ file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/radar_trust")
+ execute_process(COMMAND "${PYTHON_EXECUTABLE}" "${RADAR_NRF54_DIR}/scripts/radar_trust.py"
+  --key "${EZ_RADAR_OTA_PUBLIC_KEY}" --ca "${EZ_RADAR_OTA_CA_CERT}"
+  --output "${CMAKE_CURRENT_BINARY_DIR}/radar_trust/radar_trust.h"
+  COMMAND_ERROR_IS_FATAL ANY)
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${RADAR_NRF54_DIR}/scripts/radar_trust.py")
+ if(EZ_RADAR_OTA_PUBLIC_KEY)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EZ_RADAR_OTA_PUBLIC_KEY}" "${EZ_RADAR_OTA_CA_CERT}")
+ endif()
+ target_include_directories(app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/radar_trust")
+endif()
+
+if(CONFIG_EZ_RADAR_OTA)
+ foreach(mesh_target edgez_mesh_security_glue edgez_mesh_security)
+  if(TARGET ${mesh_target})
+   get_target_property(mesh_imported ${mesh_target} IMPORTED)
+   if(NOT mesh_imported)
+    target_include_directories(${mesh_target} PRIVATE "${RADAR_NRF54_DIR}/compat")
+    get_target_property(mesh_defs ${mesh_target} COMPILE_DEFINITIONS)
+    list(FILTER mesh_defs EXCLUDE REGEX "^MBEDTLS_USER_CONFIG_FILE=")
+    list(APPEND mesh_defs MBEDTLS_USER_CONFIG_FILE="radar_mesh_crypto_config.h")
+    set_property(TARGET ${mesh_target} PROPERTY COMPILE_DEFINITIONS "${mesh_defs}")
+   endif()
+  endif()
+ endforeach()
 endif()

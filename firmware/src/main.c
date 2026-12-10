@@ -3,6 +3,9 @@
 #include <zephyr/logging/log.h>
 
 #include "halow_sta.h"
+#if defined(CONFIG_EZ_DEV54_WNM_SLEEP)
+#include "halow_sleep.h"
+#endif
 #include "hardware_config.h"
 #include "hardware_uart.h"
 #include "hardware_memory.h"
@@ -11,6 +14,9 @@
 #include "imu_wake.h"
 #endif
 #include "radar_app.h"
+#if defined(CONFIG_EZ_RADAR_OTA)
+#include "radar_update.h"
+#endif
 #include "radar_mqtt.h"
 #if defined(CONFIG_EZ_DEV54_SENSORS)
 #include "sensors_hw.h"
@@ -21,6 +27,12 @@ LOG_MODULE_REGISTER(main, CONFIG_RADAR_LOG_LEVEL);
 int main(void)
 {
 	(void)hardware_config_init();
+#if defined(CONFIG_EZ_DEV54_WNM_SLEEP)
+ halow_deep_sleep_boot(); /* Read latched wake level before sensor init clears it. */
+#endif
+#if defined(CONFIG_EZ_RADAR_OTA)
+ radar_ota_boot_init();
+#endif
 #if defined(CONFIG_EZ_DEV54_IMU_WAKE)
 	int wake_config_rc = imu_wake_config_init();
 	if (wake_config_rc) LOG_WRN("IMU wake settings initialization: %d", wake_config_rc);

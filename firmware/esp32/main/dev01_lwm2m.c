@@ -2,6 +2,7 @@
 #include "dev01_led.h"
 #include "geofence.h"
 #include "device_event.h"
+#include "firmware_update.h"
 #include "dev01_observe.h"
 #include "dev01.h"
 #include "dev01_diag.h"
@@ -27,6 +28,8 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/select.h>
+#include <sys/time.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <unistd.h>
 struct session {
@@ -69,9 +72,9 @@ static uint8_t read_device(lwm2m_context_t *ctx, uint16_t instance, int *count,
   (void)ctx;
   if (instance)
     return COAP_404_NOT_FOUND;
-  const uint16_t device[] = {0, 1, 2, 3, 11, 16}, hardware[] = {0, 1, 7};
+  const uint16_t device[] = {0, 1, 2, 3, 11, 13, 16}, hardware[] = {0, 1, 7};
   const uint16_t *ids = object->objID == 3 ? device : hardware;
-  size_t size = object->objID == 3 ? 6 : 3;
+  size_t size = object->objID == 3 ? 7 : 3;
   if (!*count) {
     *data = lwm2m_data_new(size);
     if (!*data)
@@ -114,6 +117,9 @@ static uint8_t read_device(lwm2m_context_t *ctx, uint16_t instance, int *count,
       lwm2m_data_encode_instances(child, 1, value);
       break;
     }
+    case 13:
+      lwm2m_data_encode_int(time(NULL),value);
+      break;
     case 16:
       lwm2m_data_encode_string("U", value);
       break;
@@ -122,6 +128,20 @@ static uint8_t read_device(lwm2m_context_t *ctx, uint16_t instance, int *count,
     }
   }
   return COAP_205_CONTENT;
+}
+/* Standard Device Current Time lets the gateway establish UTC before HTTPS. */
+static uint8_t write_device(lwm2m_context_t *ctx,uint16_t instance,int count,
+                            lwm2m_data_t *data,lwm2m_object_t *object,lwm2m_write_type_t type) {
+  (void)ctx;(void)object;(void)type;
+  if(instance) return COAP_404_NOT_FOUND;
+  if(count!=1 || !data) return COAP_400_BAD_REQUEST;
+  if(data->id!=13) return COAP_405_METHOD_NOT_ALLOWED;
+  int64_t value;
+  if(!lwm2m_data_decode_int(data,&value) || value<1700000000 || value>4102444800LL) return COAP_400_BAD_REQUEST;
+  struct timeval utc={.tv_sec=(time_t)value};
+  if(settimeofday(&utc,NULL)!=0) return COAP_500_INTERNAL_SERVER_ERROR;
+  if(ctx) {lwm2m_uri_t uri;LWM2M_URI_RESET(&uri);uri.objectId=3;uri.instanceId=0;uri.resourceId=13;lwm2m_resource_value_changed(ctx,&uri);}
+  return COAP_204_CHANGED;
 }
 static uint8_t execute_device(lwm2m_context_t *ctx, uint16_t instance,
                               uint16_t resource, uint8_t *args, int size,
@@ -169,6 +189,7 @@ static uint32_t current_server(esp_netif_t *netif) {
 static void client_task(void *arg) {
   (void)arg;
   for (;;) {
+    firmware_update_step(NULL,false);
     esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     esp_ip4_addr_t server = {.addr = current_server(netif)};
     if (!server.addr) {
@@ -192,14 +213,14 @@ static void client_task(void *arg) {
     lwm2m_object_t device = {.objID = 3,
                              .instanceList = &device_instance,
                              .readFunc = read_device,
-                             .executeFunc = execute_device};
+                             .executeFunc = execute_device,.writeFunc = write_device};
     lwm2m_object_t hardware = {.objID = 31029,
                                .instanceList = &hardware_instance,
                                .readFunc = read_device};
     lwm2m_object_t *objects[] = {
         get_security_object(1, uri, NULL, NULL, 0, false),
         get_server_object(1, "U", 300, false), &device, &hardware,
-        dev01_diag_object(), dev01_sleep_object(), dev01_led_object(), &geofence_object, &device_event_object};
+        dev01_diag_object(), dev01_sleep_object(), dev01_led_object(), &geofence_object, &device_event_object, &firmware_update_object};
     lwm2m_context_t *context = lwm2m_init(&session);
     bool ready =
         context && objects[0] && objects[1] &&
@@ -207,6 +228,7 @@ static void client_task(void *arg) {
                         sizeof(objects) / sizeof(objects[0]), objects) == 0;
     const int changed_fd = dev01_observe_fd();
     while (ready) {
+      firmware_update_step(context,context->state==STATE_READY);
       dev01_observe_step(context);
       dev01_sleep_step(context, context->state == STATE_READY &&
                                mmwlan_get_sta_state() == MMWLAN_STA_CONNECTED);
@@ -254,6 +276,7 @@ static void client_task(void *arg) {
   }
 }
 void dev01_lwm2m_start(void) {
+  firmware_update_init();
   if (geofence_platform_init()) {
     ESP_LOGE("ez_dev01_lwm2m", "Geofence storage load failed; definitions unavailable");
   }
