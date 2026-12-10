@@ -52,8 +52,8 @@ Native HaLow scan and open-AP association probe, Bluetooth disabled. This first
 stage is not a Mesh peering test and does not infer a missing mesh from a native
 station scan. Target AP: EZ-AP-MESH-TEST, US domain. Use only in the user-confirmed
 permitted or shielded environment. Factory, NVS and device-data partitions are
-preserved; never erase-all or erase NVS in this experiment. Back up the current
-HC33 flash before programming.
+preserved; never erase-all or erase NVS in this experiment. Reuse the existing
+verified rollback image; this session does not create additional device backups.
 
 ## Build status and host workaround
 

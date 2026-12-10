@@ -24,7 +24,11 @@ static void shared_command(struct umac_data *umacd, const struct umac_evt *evt)
         rc = ch && r->channel && ch->centre_freq_hz == r->channel->operating_frequency_hz &&
              ch->bw_mhz == r->channel->operating_bw_mhz && r->channel->primary_bw_mhz == 1 &&
              r->channel->primary_1mhz_channel_index == 0 ? MMWLAN_SUCCESS : MMWLAN_CHANNEL_INVALID;
-        break; /* Reuse the AP channel/regulatory setup, never retune it. */
+        /* Linux reapplies the shared channel after adding an interface. The
+         * native AP cache predates the new firmware VIF: validate it above,
+         * then explicitly reapply that same authorized channel. */
+        if(rc==MMWLAN_SUCCESS)rc=mmdrv_set_channel(ch->centre_freq_hz,0,1,1,false);
+        break;
     case SHARED_REMOVE:
         if (r->vif == shared_vif && shared_vif != MMDRV_VIF_ID_INVALID) {
             rc = mmwlan_edgez_remove_mesh_vif(shared_vif);

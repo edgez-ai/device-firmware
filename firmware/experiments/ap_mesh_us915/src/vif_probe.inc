@@ -10,7 +10,7 @@ static unsigned probe_action;
 static uint32_t probe_rx;
 #if defined(AP_MESH_RX_ROUTING) && AP_MESH_RX_ROUTING
 #include "shared_policy.h"
-static atomic_uint ap_rx_seen,ap_rx_redirected;
+static atomic_uint ap_rx_seen,ap_rx_redirected,ap_probe_seen;
 unsigned mmwlan_edgez_ap_rx_detail(unsigned field)
 { return field==0 ? atomic_load(&ap_rx_seen) : atomic_load(&ap_rx_redirected); }
 void mmwlan_edgez_route_ap_rx(struct mmpkt *packet)
@@ -30,6 +30,11 @@ void mmwlan_edgez_route_ap_rx(struct mmpkt *packet)
     if(m->flags&MMDRV_RX_FLAG_FCS_INCLUDED)n=n>=4?n-4:0;
     const uint8_t *bytes=mmpkt_get_data_start(v);
     enum shared_ap_rx_owner owner=shared_ap_rx_owner(bytes,n,ap->config.bssid,ap->config.ssid,ap->config.ssid_len);
+    if(n>=24 && (bytes[0]&0xfc)==0x40) {
+        unsigned probes=atomic_fetch_add(&ap_probe_seen,1)+1;
+        if(probes<=12)MMLOG_INF("Probe RX #%u vif=%u fc=%02x%02x bytes=%u freq=%u owner=%u\n",
+            probes,m->vif_id,bytes[1],bytes[0],(unsigned)n,m->freq_100khz,owner);
+    }
     if(owner!=SHARED_NOT_AP) {
         unsigned seen=atomic_fetch_add(&ap_rx_seen,1)+1;uint8_t old=m->vif_id;
         if(old!=ap_vif) {m->vif_id=ap_vif;atomic_fetch_add(&ap_rx_redirected,1);}

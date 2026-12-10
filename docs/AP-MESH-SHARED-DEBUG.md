@@ -35,6 +35,38 @@ MAC fields are redacted. See the HC33 experiment README for the receiver and
 portable parser tests. No device backup is needed for subsequent tests in
 this session; existing verified rollback images are reused.
 
+## AP/STA reconnect milestone: explicit same-channel configuration
+
+After creating a firmware Mesh VIF, the shared backend now reapplies the
+validated AP channel through `mmdrv_set_channel`: US 914.5 MHz, primary and
+operating bandwidth 1 MHz, index 0, on-channel. It never chooses another
+channel or bypasses regulatory validation. The native AP cache was configured
+before the new VIF; validating that cache alone had not reliably preserved
+reception. Reapplying it restored the two tested associations; the firmware
+internal cause remains an inference. The Linux driver likewise has an explicit
+channel configuration path (`mac.c:morse_mac_set_channel` in the pinned 2.0
+checkout). This source
+comparison motivated a controlled test; the API acknowledgement alone is not
+the success criterion.
+
+With the RX ownership fix and same-channel reapplication together, two HC33
+fresh resets **after Mesh runtime START and during its 120-second active
+window** each scanned, authenticated and associated successfully. Each reset
+received 40 associated S1G Beacons with DTIM period 10 and valid count cycling.
+Four actual Probe Requests (43 bytes, received frequency 9145 x 100 kHz) were
+reported on Mesh VIF 0, classified as infrastructure probes and redirected to
+AP VIF 1. Mesh management TX continued alongside the two associations, without
+reported TX failures, queue drops or radio restarts. The prior unexpected-VIF
+warning did not recur in the active runtime window of this test.
+
+Matched local builds and raw evidence are under
+`artifacts/ap-mesh-apsta-20261210/runtime-channel-reapply/` and its sibling
+UART/RTT logs. This milestone verifies repeat L2 association and received
+DTIM10 while Mesh transmits, **not DHCP/IP traffic, Mesh peering, forwarding,
+security or long-duration stability**. A bounded IP gate comes next, followed
+by switching HC33 from STA to a real Mesh peer. The default AP-only entry point
+and the verified rollback image remain available. No push or new backup.
+
 ## AP RX ownership milestone (partial coexistence fix)
 
 Native firmware delivers infrastructure Probe Requests on Mesh VIF 0 after
