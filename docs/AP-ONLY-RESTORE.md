@@ -36,7 +36,8 @@ PlatformIO file defaulted to `ap-mesh-us915`, while the actually tested pre-UDP
 AP baseline was selected explicitly as `ap-only-dtim10-us915`. The restored
 default selects that AP-only/DTIM10 environment to prevent accidental Mesh-VIF
 allocation. Existing dormant environments and their original macros are retained.
-This is not a claim that a new build is byte-identical to the old binary.
+This configuration/default difference does not affect the explicitly selected
+AP-only build. The final image comparison below establishes binary identity.
 
 ## Saved state and scope
 
@@ -79,3 +80,42 @@ configuration change**, no push and no Mesh test. The nRF board remains on the
 previously flashed AP-only DTIM10 rollback image; HC33 retains its repaired valid
 application. The earlier unresolved radio assertion/disabled beacon state and
 requested physical power cycle are not concealed by a source-build result.
+
+## Final faithful-restoration validation
+
+Restoration commit: `35de48e` on `codex/lwm2m-firmware-update`.
+The earlier checkpoints remain in history; no reset/rewrite or push was used.
+
+The default nRF54 `ap-only-dtim10-us915` local build passed in 173.66 seconds:
+FLASH 1,024,520 bytes and native linker RAM 243,284 / 262,144 bytes. Intel HEX
+checksums passed, all programmed addresses remain below `0x15c000`, and the
+ELF contains the AP-only marker but no UDP workload/pair marker or referenced
+application Mesh probe/encoder/runtime-start symbol. Historical dormant Mesh
+source/library scaffolding remains available, as before UDP; the selected
+AP-only macro excludes those application paths.
+
+The freshly built nRF54 HEX was decoded to its 1,024,520-byte flash-image span
+(with omitted bytes filled with erased `FF`) and compared against the retained
+pre-UDP AP-only DTIM10 flash backup. **Every byte matches: zero differences**.
+Both image SHA256 values are:
+
+`b5cbc6d83749d0ee18a2a44e53ebf13f68ba13febc7b39bf66d03877108c4684`
+
+This confirms the recovered pre-UDP AP firmware, rather than merely disabling
+UDP in a different image. The default profile selection is the only intentional
+PlatformIO configuration-file delta from the recovered historical scratch file.
+
+The unchanged restored HC33 observer linked successfully using the generated
+Ninja target. Its application version is `3538a39` (the commit at which those
+HC33 files were restored); later faithful-restoration edits did not change
+those files. Its generated ESP32-S3 image checksum/hash is valid and contains
+the original association-success message and received-Beacon observer, with
+no UDP workload, `power` command or pair marker. Runtime/build metadata means
+no claim is made that the HC33 image is binary-identical to its older backup.
+
+Final build outputs and hashes are retained locally under ignored
+`artifacts/pre-udp-ap-restored-35de48e/`; raw comparison/provenance evidence is
+also ignored. SDK submodules, production features and GitHub Actions files
+were not changed. This final source-restoration phase performed no device
+programming/reset, no push and no Mesh or air-interface test. The previously
+observed radio/AP hardware fault remains a separate unresolved issue.
