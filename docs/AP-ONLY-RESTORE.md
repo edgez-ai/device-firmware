@@ -119,3 +119,35 @@ also ignored. SDK submodules, production features and GitHub Actions files
 were not changed. This final source-restoration phase performed no device
 programming/reset, no push and no Mesh or air-interface test. The previously
 observed radio/AP hardware fault remains a separate unresolved issue.
+
+## Subsequent explicitly authorized flash and air verification
+
+After the code-restoration-only phase, the user explicitly requested flashing
+both restored images. No Mesh or UDP-workload image was deployed.
+
+- nRF54 probe 607000398: J-Link compared the full restored HEX and reported
+  contents already identical, then reset/run normally. The settings/factory
+  region remained byte-identical to its private backup. Live beacon state was
+  enabled on VIF 1 at 100 TU; queued count increased from 1831 to 1850 between
+  observations. Queue count alone was not used as air-delivery evidence.
+- HC33 MAC `b4:3a:45:a4:5a:2c`: its previous valid application was verified and
+  fresh device data backed up. Only the restored observer application at
+  `0x10000` was programmed: 1,238,720 bytes, full-image hash verified. Boot
+  version `3538a39` matches the unchanged restored HC33 source.
+- HC33 initialized HaLow, found the AP at -54 dBm / 1 MHz, associated, and
+  received 40 connected Beacons. Every received DTIM period was **10**, with
+  correct modulo-10 counts. Count zero appeared at samples 7/17/27/37;
+  host-observed zero-to-zero intervals were 1020/1030/1020 ms. Received scan
+  Beacon interval was 100 TU. These host timestamps are not precision RF timing.
+- The entire HC33 preserved data area `0x7c0000..0x800000` was read back after
+  programming and matched its fresh pre-flash backup exactly. Following this
+  read, HC33 was restarted to leave it running, associated again at -53 dBm,
+  and received another 40 Beacons with period 10 and valid count progression.
+
+Final device state is AP-only/DTIM10 on nRF54 and the native Beacon observer
+on HC33. The previous AP-not-observed condition was not present in these final
+captures; no physical power cycle was required during this flash verification.
+This confirms current association and DTIM reception, not long-term stability,
+IP delivery, power savings, or AP/Mesh coexistence. No mass erase/recover,
+bootloader/partition rewrite or Git push was performed. Raw evidence and private
+backups remain ignored local files.
