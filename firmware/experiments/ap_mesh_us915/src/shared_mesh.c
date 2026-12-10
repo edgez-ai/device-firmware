@@ -2,6 +2,7 @@
  * Diagnostic open-Mesh backend sharing the native AP's radio lifetime/channel.
  * AP uses its hardware beacon queue. Mesh beacons use ordinary management TX.
  */
+#if defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
 #include <errno.h>
 #include <string.h>
 #include <zephyr/kernel.h>
@@ -42,13 +43,17 @@ static void release(void *ctx) {(void)ctx;}
 static int radio_start(void *ctx,const char country[3],struct edgez_umac_radio_info *info)
 {
     (void)ctx;if(strcmp(country,"US"))return -EINVAL;
-    memset(info,0,sizeof(*info));int rc=mmwlan_ap_get_bssid(info->mac_addr);
+    extern int mmwlan_edgez_mesh_mac(uint8_t mac[6]);
+    memset(info,0,sizeof(*info));int rc=mmwlan_edgez_mesh_mac(info->mac_addr);
     LOG_INF("stage=radio reuse AP lifecycle country=US rc=%d",rc);return rc;
 }
 static void radio_stop(void *ctx) {(void)ctx;LOG_INF("stage=radio Mesh detached; AP lifecycle retained");}
 static int add(void *ctx,const uint8_t mac[6],uint16_t *vif)
 {
-    (void)ctx;(void)mac;int rc=mmwlan_edgez_probe_mesh_vif(vif);
+    (void)ctx;extern int mmwlan_edgez_mesh_mac(uint8_t mac[6]);
+    uint8_t expected[6];int rc=mmwlan_edgez_mesh_mac(expected);
+    if(rc || memcmp(mac,expected,sizeof(expected)))return rc ? rc : -EINVAL;
+    rc=mmwlan_edgez_probe_mesh_vif(vif);
     LOG_INF("stage=interface rc=%d vif=%u type=MESH ap_vif=%d placeholder_released=%d fw=%d",rc,*vif,
       mmwlan_edgez_probe_detail(1),mmwlan_edgez_probe_detail(3),mmwlan_edgez_probe_detail(4));
     if(!rc) { mmwlan_shared_attach(*vif,&hooks); }
@@ -57,7 +62,10 @@ static int add(void *ctx,const uint8_t mac[6],uint16_t *vif)
 static int remove_if(void *ctx,uint16_t vif)
 {
     (void)ctx;struct shared_radio_request r={.op=SHARED_REMOVE,.vif=vif};int rc=mmwlan_shared_call(&r);
-    mmwlan_shared_attach(UINT16_MAX,NULL);LOG_INF("stage=remove vif=%u rc=%d",vif,rc);return rc;
+    /* Stop callbacks into runtime even on teardown failure, but retain the
+     * actual driver owner so an error is not represented as a removed VIF. */
+    mmwlan_shared_attach(rc ? vif : UINT16_MAX,NULL);
+    LOG_INF("stage=remove vif=%u rc=%d",vif,rc);return rc;
 }
 static int channel(void *ctx,const struct edgez_umac_channel *c)
 {
@@ -108,8 +116,8 @@ int shared_mesh_run(void)
         .beacon_interval_tu=100,.dtim_period=10,.mcs=0,.attempts=1,.secure=false,.events={.data=data}};
     /* sizeof("EZ-MESH-TEST")-1; no production identity or key is used. */
     cfg.mesh_id_length=sizeof(SHARED_MESH_ID)-1;
-    int rc=mmwlan_ap_get_bssid(cfg.local_mac);if(rc)return rc;
-    cfg.local_mac[0]=(cfg.local_mac[0]|2U)&0xfeU;cfg.local_mac[5]^=0x40U;
+    extern int mmwlan_edgez_mesh_mac(uint8_t mac[6]);
+    int rc=mmwlan_edgez_mesh_mac(cfg.local_mac);if(rc)return rc;
     rc=edgez_umac_mesh_runtime_init(&runtime,&cfg);LOG_INF("stage=runtime_init rc=%d bytes=%u",rc,(unsigned)sizeof(runtime));
     if(!rc)rc=edgez_umac_mesh_runtime_start(&runtime);
     LOG_INF("stage=runtime_start rc=%d running=%d last_driver=%d",rc,runtime.running,runtime.umac.last_driver_status);
@@ -153,3 +161,4 @@ int shared_mesh_run(void)
     struct mesh_event *pending;while((pending=k_fifo_get(&mesh_queue,K_NO_WAIT)))k_mem_slab_free(&mesh_events,pending);
     LOG_INF("stage=stop rc=%d AP_enabled=%d",rc,mmwlan_edgez_beacon_debug(0));return rc;
 }
+#endif /* AP_MESH_SHARED_DEBUG */

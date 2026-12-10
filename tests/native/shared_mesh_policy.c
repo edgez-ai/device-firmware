@@ -6,6 +6,7 @@
 int main(void) {
  assert(shared_owns_rx(0,0));assert(!shared_owns_rx(0,1));
  assert(!shared_owns_rx(UINT16_MAX,255));assert(!shared_owns_rx(256,0));
+ assert(!shared_owns_rx(UINT8_MAX,UINT8_MAX));
  uint8_t b[384];size_t n;
  struct edgez_mesh_beacon_frame_config c={.mesh_id=(const uint8_t*)SHARED_MESH_ID,.mesh_id_len=sizeof(SHARED_MESH_ID)-1,.beacon_interval_tu=100};
  c.source[0]=2;c.source[5]=1;memcpy(c.bssid,c.source,6);

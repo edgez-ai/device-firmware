@@ -27,14 +27,24 @@ static void shared_command(struct umac_data *umacd, const struct umac_evt *evt)
         break; /* Reuse the AP channel/regulatory setup, never retune it. */
     case SHARED_REMOVE:
         if (r->vif == shared_vif && shared_vif != MMDRV_VIF_ID_INVALID) {
-            rc = mmdrv_rm_if(shared_vif);
-            shared_vif = MMDRV_VIF_ID_INVALID;
+            rc = mmwlan_edgez_remove_mesh_vif(shared_vif);
+            if (rc == MMWLAN_SUCCESS) shared_vif = MMDRV_VIF_ID_INVALID;
         }
         break;
     case SHARED_BSS:
         if(r->interval!=mmwlan_edgez_ap_timing(1) || r->dtim!=mmwlan_edgez_ap_timing(0)) break;
         rc = mmdrv_cfg_bss(r->vif, r->interval, r->dtim,
              ieee80211_crc32((const uint8_t *)SHARED_MESH_ID,sizeof(SHARED_MESH_ID)-1));
+#if defined(AP_MESH_FW_CONFIG) && AP_MESH_FW_CONFIG
+        /* BSS updates can reconfigure target timers. Reapply the explicit
+         * beaconless Mesh / beaconing AP contract after each such update. */
+        if (rc == MMWLAN_SUCCESS) rc = mmwlan_edgez_config_mesh(r->vif, false);
+        if (rc == MMWLAN_SUCCESS) rc = mmwlan_edgez_beacon_timer(r->vif, false);
+        if (rc == MMWLAN_SUCCESS) {
+            uint16_t ap_vif = umac_interface_get_vif_id(umacd, UMAC_INTERFACE_AP);
+            rc = ap_vif != MMDRV_VIF_ID_INVALID ? mmwlan_edgez_beacon_timer(ap_vif, true) : MMWLAN_UNAVAILABLE;
+        }
+#endif
         break;
     case SHARED_PEER: {
         static const enum morse_sta_state states[] = {MORSE_STA_NOTEXIST, MORSE_STA_NONE,

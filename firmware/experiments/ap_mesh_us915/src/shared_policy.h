@@ -5,7 +5,7 @@
 #include <stdint.h>
 #define SHARED_MESH_ID "EZ-MESH-TEST"
 static inline bool shared_owns_rx(uint16_t mesh_vif,uint8_t received_vif)
-{ return mesh_vif<=UINT8_MAX && mesh_vif==received_vif; }
+{ return mesh_vif<UINT8_MAX && mesh_vif==received_vif; }
 /* This profile is explicitly open and has no forwarding implementation. */
 static inline bool shared_debug_beacon(uint8_t *frame,size_t length)
 {

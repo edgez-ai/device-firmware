@@ -20,3 +20,6 @@ if not 0 <= dtim_period <= 255:
 os.environ["AP_MESH_DTIM_PERIOD"] = str(dtim_period)
 
 os.environ["AP_MESH_SHARED_DEBUG"] = env.GetProjectOption("custom_shared_mesh_debug", "0")
+os.environ["AP_MESH_LIFECYCLE_CONTROL"] = env.GetProjectOption("custom_mesh_lifecycle", "0")
+os.environ["AP_MESH_PREALLOCATE"] = env.GetProjectOption("custom_mesh_preallocate", "0")
+os.environ["AP_MESH_FW_CONFIG"] = env.GetProjectOption("custom_mesh_fw_config", "0")

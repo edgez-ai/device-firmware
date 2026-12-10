@@ -147,3 +147,144 @@ The host ASan/UBSan ownership and beacon-policy checks pass. The debug image's
 static RAM use is 249,708 / 262,144 bytes (95.26%); this is a constrained bench
 configuration, not a production memory budget. Raw evidence, flash logs and
 backups remain ignored/local under `artifacts/ap-mesh-shared-debug-20261210/`.
+
+## Interface-lifecycle follow-up
+
+The follow-up uses independent local evidence under
+`artifacts/ap-mesh-lifecycle-20261210/`. Fresh AP-only rollback checks again
+passed association and 40 received DTIM10 Beacons before the experiments.
+The `ap-mesh-lifecycle-dtim10-us915` profile separates operations into 25-second
+windows without starting Mesh runtime or transmitting its frames:
+
+| State after operation | HC33 association | Received DTIM10 Beacons |
+| --- | --- | --- |
+| AP-only startup | pass | 40, valid counts |
+| Remove only idle STA placeholder | pass | 40, valid counts |
+| Add Mesh driver VIF 0 | fail; AP absent from scan | 0 |
+| Reapply original channel directly (bypass host cache) | fail | 0 |
+| Reapply original AP BSS and restart its beacon scheduler | fail | 0 |
+
+All driver commands above returned success. The settings/factory region was
+unchanged. Repeating the sequence with the original radio MAC instead of the
+previous invented low-byte address gave the same AP failure; MAC selection
+alone is therefore not the solution. Unknown-VIF warnings also occurred in
+the pre-Mesh window after a client reboot, so those warnings alone cannot
+establish the cause of the AP air regression.
+
+The bridge now gives Mesh RX an independent owner ahead of native STA/AP
+dispatch. Allocation-only packets are counted/released; with a runtime
+attached, its existing copied-event path runs first. Native AP packets retain
+their ownership. Invalid RX VIF 255 cannot become a Mesh owner. Context is
+published atomically after successful creation and cleared only after a
+successful driver removal. Runtime configuration, radio information, frame
+source and interface creation all use the same original radio MAC; allocation
+checks the requested identity rather than ignoring it.
+
+Additional startup-order controls:
+
+```sh
+pio run -d firmware/experiments/ap_mesh_us915 -e ap-mesh-preallocated-control-dtim10-us915
+pio run -d firmware/experiments/ap_mesh_us915 -e ap-mesh-preallocated-debug-dtim10-us915
+```
+
+They replace only the idle driver STA placeholder **before** enabling AP.
+During that UMAC-serialized transition the boot host role retains native radio
+lifetime; after AP takes ownership, only the temporary host alias is cleared.
+No live Mesh VIF is removed during this handoff. Startup failures are returned;
+a failed pre-AP creation attempts to reinstall the native STA placeholder and
+logs its separate result. The control profile never starts Mesh runtime or
+transmits its management frames. The debug profile attaches runtime to the
+already-owned Mesh VIF. The default AP-only build is unchanged.
+
+## OpenWrt Morse driver comparison
+
+The local OpenWrt tree is `570a8160563d10fd3db0b804bd718bc02d456861`.
+Its `patches/common/0001-morse-2.1-core.patch` pins driver
+`4ce0a0272f8ac8e2fa58eea8ff08116e493399de` and firmware
+`ce39cefb5fd01ad689a0c0b043557d9c2a3167d8`; the driver checkout is available
+under `jetson/build/driver-inspect/`. It was inspected without modification.
+
+The running nRF radio reports `rel_mm8108_2_0_0_2026_Apr_21`, while that OpenWrt
+stack targets 2.1. The command ABI differs (IoT 57.3 versus Linux 2.1 57.13).
+For wire definitions we additionally fetched the official **mm8108-2.0.0** tag,
+commit `a76cb32c572cf03676b4e79a3a668f30424c1b3e`, whose header is also 57.3.
+The reference files and hashes remain local under the follow-up artifacts.
+
+Concrete source findings:
+
+- [2.1 `mac.c`, `morse_mac_config_wiphy`](https://github.com/MorseMicro/morse_driver/blob/4ce0a0272f8ac8e2fa58eea8ff08116e493399de/mac.c#L7181)
+  describes one shared channel and up to two VIFs, with AP and Mesh allowed
+  when the Linux Mesh build/interface mode is enabled. This is a host-driver
+  combination advertisement, not proof the loaded IoT binary supports it.
+- [2.1 `mac.c`, VIF initialization](https://github.com/MorseMicro/morse_driver/blob/4ce0a0272f8ac8e2fa58eea8ff08116e493399de/mac.c#L3310)
+  registers the returned VIF ID, queries capabilities **per VIF**, and allocates
+  independent beacon/mesh state. The SDK's global AP beacon scheduler does
+  not supply equivalent per-VIF state just by accepting `ADD_INTERFACE`.
+- [2.0 `mesh.c`](https://github.com/MorseMicro/morse_driver/blob/a76cb32c572cf03676b4e79a3a668f30424c1b3e/mesh.c#L137)
+  and [2.0 `command.c`](https://github.com/MorseMicro/morse_driver/blob/a76cb32c572cf03676b4e79a3a668f30424c1b3e/command.c#L2527)
+  send firmware `MESH_CONFIG` (`0x0039`), distinct from ordinary `BSS_CONFIG`
+  (`0x0006`). START/STOP, beacon enable and MBCA timing are explicit. The IoT
+  SDK header/adapter omits this command entirely.
+- [2.0 command layout](https://github.com/MorseMicro/morse_driver/blob/a76cb32c572cf03676b4e79a3a668f30424c1b3e/morse_commands.h#L1572)
+  is a 12-byte header plus 8-byte payload. The isolated adapter asserts the
+  matching ABI and size at compile time. It requests beaconless Mesh START
+  with MBCA disabled, preserving native AP hardware-beacon ownership and the
+  existing software management-TX experiment. Removal sends Mesh STOP first.
+
+The `ap-mesh-openwrt-control-dtim10-us915` profile checks per-VIF capabilities,
+configures matched 100-TU/DTIM10 BSS timing and sends that explicit Mesh START,
+without starting the host Mesh runtime or transmitting its test frames.
+`ap-mesh-openwrt-debug-dtim10-us915` adds the runtime to the same sequence.
+Firmware return values are recorded separately from transport/API status;
+unsupported commands are failures, followed by an explicit VIF cleanup attempt.
+No unsupported-command fallback is counted as a Mesh startup success. This
+experiment does not substitute Linux 2.1 firmware into the IoT SDK image.
+
+Follow-up hardware outcomes:
+
+- Pre-AP allocation and host handoff both returned zero, followed by AP enable
+  success, but HC33 still found no AP. Changing creation order did not fix it.
+- Matched-ABI per-VIF capabilities and Mesh BSS setup passed. `MESH_CONFIG`
+  START returned raw firmware status **0**, yet HC33 found no AP/Beacons.
+- Explicit AP firmware Beacon timer enable (`BSS_BEACON_CONFIG`, `0x003d`)
+  also returned zero and did not restore AP reception. This differs from
+  restarting only the host watchdog/IRQ in the earlier lifecycle test.
+- The final control also disabled Mesh chip PS, set per-VIF Mesh/AP BSSIDs
+  (`BSSID_SET`, `0x0052`), explicitly disabled the Mesh timer and enabled the
+  AP timer. All commands returned zero; Mesh VIF 0 and AP VIF 1 remained
+  distinct. HC33 again had no scan result, association or received Beacon.
+
+For the last control, a generated native `skbq.c` copy observes Beacon-channel
+completions **before their original release path**, without changing packet
+ownership, TX descriptors or completion flags. AP queued and firmware-completed
+counts both progressed from 21 to 119 to 216. Reported VIF was 1 and raw flags
+were consistently `0x80000010`, including in the pre-Mesh snapshot; the known
+NO_ACK/PS_FILTERED/PAGE_INVALID/DUTY_CYCLE failure bits were clear. These are
+firmware reports, **not independent proof of correct air transmission**.
+Periodic summaries retain the raw flags; no payload or credential dump is added.
+
+The OpenWrt comparison has therefore identified and implemented missing host
+initialization/teardown operations, but **has not fixed AP+Mesh coexistence**.
+The remaining fault is at the native driver/firmware Beacon-to-air boundary,
+not proven to be a particular firmware defect. Further isolation needs raw
+S1G capture of the alleged AP transmissions or target-firmware diagnostics;
+HC33's existing scan/association observer cannot show malformed or differently
+addressed frames it does not report. Its firmware remains unchanged. A second
+compatible Mesh node is additionally needed later for real peering; it does
+not resolve this AP-only air-validation blocker.
+
+Allocation/configuration controls failed the air gate, so the latest full
+runtime combinations are compiled for review/reproduction, not promoted to a
+hardware coexistence pass. The earlier runtime TX measurements above belong
+to the historical debug image, not these un-deployed combinations. No driver
+command acknowledgement, firmware completion counter or unavailable peer is
+used to override the failed HC33 result. Raw evidence and all intermediate
+images remain local; failed tests are followed by AP-only rollback.
+
+Final rollback readback again matched the verified AP image SHA256 above and
+the private settings/factory backup. HC33 associated and received 40 fresh
+DTIM10 Beacons with valid counts. The default AP build was also rebuilt:
+it is byte-identical to the 1,024,520-byte pre-UDP baseline. An explicit source
+guard prevents PlatformIO's automatic source discovery from registering the
+unused Mesh log module in AP-only images. Full OpenWrt/debug and control builds
+passed locally; the RX ownership/beacon-policy ASan/UBSan checks passed.

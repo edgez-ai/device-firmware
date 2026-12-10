@@ -25,6 +25,13 @@ static void beacon_state(const char *phase)
     LOG_INF("Beacon %s: enabled=%d vif=%d queued=%d interval_tu=%d driver_started=%d",
       phase, mmwlan_edgez_beacon_debug(0), mmwlan_edgez_beacon_debug(1),
       mmwlan_edgez_beacon_debug(2), mmwlan_edgez_beacon_debug(3), mmwlan_edgez_beacon_debug(4));
+#if defined(AP_MESH_FW_CONFIG) && AP_MESH_FW_CONFIG
+    extern unsigned mmwlan_edgez_beacon_tx_status(unsigned field);
+    LOG_INF("AP FW completion=%u vif=%u attempts=%u", mmwlan_edgez_beacon_tx_status(0),
+            mmwlan_edgez_beacon_tx_status(3), mmwlan_edgez_beacon_tx_status(4));
+    LOG_INF("AP FW flags_or=0x%x last=0x%x", mmwlan_edgez_beacon_tx_status(1),
+            mmwlan_edgez_beacon_tx_status(2));
+#endif
 }
 extern int mmwlan_edgez_probe_mesh_vif(uint16_t *vif);
 extern int mmwlan_edgez_probe_detail(unsigned int field);
@@ -39,6 +46,12 @@ int main(void)
     int rc = net_mgmt(NET_REQUEST_MORSEMICRO_S1G_BANDWIDTH, ap, &bandwidth, sizeof(bandwidth));
     LOG_INF("US915 test; channel 25 / 914.5 MHz / 1 MHz; bandwidth result=%d", rc);
     if (rc) return rc;
+#if defined(AP_MESH_PREALLOCATE) && AP_MESH_PREALLOCATE
+    extern int mmwlan_edgez_probe_stage(unsigned int stage);
+    rc = mmwlan_edgez_probe_stage(5);
+    LOG_INF("Pre-AP Mesh allocation rc=%d", rc);
+    if (rc) return rc;
+#endif
     struct wifi_connect_req_params params = {0};
     params.ssid = "EZ-AP-MESH-TEST";
     params.ssid_length = sizeof("EZ-AP-MESH-TEST") - 1;
@@ -48,12 +61,31 @@ int main(void)
     rc = net_mgmt(NET_REQUEST_WIFI_AP_ENABLE, ap, &params, sizeof(params));
     LOG_INF("AP enable result=%d", rc);
     if (rc) return rc;
+#if defined(AP_MESH_PREALLOCATE) && AP_MESH_PREALLOCATE
+    rc = mmwlan_edgez_probe_stage(6);
+    LOG_INF("Pre-AP Mesh host handoff rc=%d", rc);
+    if (rc) return rc;
+#endif
     LOG_INF("Active AP timing: beacon_tu=%d DTIM=%d count=%d",
       mmwlan_edgez_ap_timing(1), mmwlan_edgez_ap_timing(0), mmwlan_edgez_ap_timing(2));
     k_sleep(K_SECONDS(2));
 #if defined(AP_MESH_AP_ONLY) && AP_MESH_AP_ONLY
     LOG_INF("AP-ONLY control: no placeholder removal, no Mesh VIF, no Mesh runtime");
     beacon_state("AP-only startup");
+#elif defined(AP_MESH_LIFECYCLE_CONTROL) && AP_MESH_LIFECYCLE_CONTROL
+    extern int mmwlan_edgez_probe_stage(unsigned int stage);
+    extern unsigned mmwlan_edgez_probe_rx_count(void);
+    LOG_INF("Lifecycle AP-only window: 25 seconds; no Mesh runtime or TX");
+    k_sleep(K_SECONDS(25));
+    int result = 0;
+    for (unsigned stage=1; stage<=4; stage++) {
+        result = mmwlan_edgez_probe_stage(stage);
+        LOG_INF("Lifecycle stage=%u rc=%d AP_vif=%d Mesh_RX=%u", stage, result,
+                mmwlan_edgez_probe_detail(1), mmwlan_edgez_probe_rx_count());
+        beacon_state("lifecycle");
+        if (result) break;
+        k_sleep(K_SECONDS(25));
+    }
 #elif defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
     LOG_INF("AP control window: 15 seconds before shared Mesh runtime start");
     k_sleep(K_SECONDS(15));
@@ -72,8 +104,8 @@ int main(void)
     /* Prepare a real Mesh beacon with the editable source encoder. It is not
      * transmitted until per-VIF beacon ownership is implemented. */
     uint8_t mesh_mac[6], mesh_beacon[384];
-    if (!result && mmwlan_ap_get_bssid(mesh_mac) == MMWLAN_SUCCESS) {
-        mesh_mac[0] = (mesh_mac[0] | 2U) & 0xfeU; mesh_mac[5] ^= 0x40U;
+    extern int mmwlan_edgez_mesh_mac(uint8_t mac[6]);
+    if (!result && mmwlan_edgez_mesh_mac(mesh_mac) == MMWLAN_SUCCESS) {
         struct edgez_mesh_beacon_frame_config cfg = {
             .mesh_id=(const uint8_t *)"EZ-MESH-TEST", .mesh_id_len=sizeof("EZ-MESH-TEST")-1,
             .beacon_interval_tu=100, .secure=false,
