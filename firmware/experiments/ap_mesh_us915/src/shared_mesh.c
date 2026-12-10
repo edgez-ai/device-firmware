@@ -152,6 +152,8 @@ int shared_mesh_run(void)
             LOG_INF("stage=AP enabled=%d vif=%d queued=%d restarts=%d",
                 mmwlan_edgez_beacon_debug(0),mmwlan_edgez_beacon_debug(1),
                 mmwlan_edgez_beacon_debug(2),(int)atomic_get(&restarts));
+            extern unsigned mmwlan_edgez_ap_rx_detail(unsigned field);
+            LOG_INF("stage=RX AP_owned=%u AP_redirected=%u",mmwlan_edgez_ap_rx_detail(0),mmwlan_edgez_ap_rx_detail(1));
             LOG_DBG("peering transitions=%u operation_failures=%u; forwarding unavailable",runtime.peering_manager.transitions,runtime.peering_manager.operation_failures);
             summary=now+10000;
         }

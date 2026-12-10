@@ -35,6 +35,34 @@ MAC fields are redacted. See the HC33 experiment README for the receiver and
 portable parser tests. No device backup is needed for subsequent tests in
 this session; existing verified rollback images are reused.
 
+## AP RX ownership milestone (partial coexistence fix)
+
+Native firmware delivers infrastructure Probe Requests on Mesh VIF 0 after
+that VIF replaces the idle STA slot. Native UMAC only reassigns Probe Requests
+when their VIF is invalid, so these requests previously reached the raw Mesh
+owner and were consumed. The isolated control/runtime profiles now classify
+bounded PV0 headers and SSID IEs before Mesh dispatch. Infrastructure probes
+and frames addressed to the AP retain native AP processing. Mesh-ID probes,
+foreign BSS traffic and malformed requests are excluded. The AP-only default
+has no added hook. ASan/UBSan policy tests cover these boundaries.
+
+Local control and full-runtime builds passed. With Mesh VIF 0 allocated, HC33
+freshly scanned/associated and received 40 Beacons with DTIM period 10.
+Firmware metadata showed two Probe Requests on VIF 0 redirected to AP VIF 1;
+authentication and association requests subsequently arrived on AP VIF 1.
+A first fresh association during actual Mesh management transmission also
+passed, with another 40 period-10 Beacons. This establishes the RX ownership
+bug and its first-association fix, **not complete stable coexistence**.
+
+A second HC33 reset during the same active-Mesh window failed AP discovery.
+The original observer only tests association/Beacon receipt; DHCP/IP traffic
+is not established by this result. Native datapath warnings with unexpected
+VIF IDs also remain to be diagnosed. Repeat discovery and a data-path gate
+must pass before promoting this to a complete AP/STA coexistence milestone.
+Raw UART/RTT evidence and matched build images remain local under
+`artifacts/ap-mesh-apsta-20261210/`. Existing rollback images are reused;
+no additional device backup was made.
+
 ## Baseline and entry points
 
 The successful AP-only/DTIM10 baseline is committed at `eb21a9a` and retained

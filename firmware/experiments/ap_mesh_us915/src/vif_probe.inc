@@ -8,6 +8,37 @@ static _Atomic uint16_t probe_vif = MMDRV_VIF_ID_INVALID;
 static int probe_details[5];
 static unsigned probe_action;
 static uint32_t probe_rx;
+#if defined(AP_MESH_RX_ROUTING) && AP_MESH_RX_ROUTING
+#include "shared_policy.h"
+static atomic_uint ap_rx_seen,ap_rx_redirected;
+unsigned mmwlan_edgez_ap_rx_detail(unsigned field)
+{ return field==0 ? atomic_load(&ap_rx_seen) : atomic_load(&ap_rx_redirected); }
+void mmwlan_edgez_route_ap_rx(struct mmpkt *packet)
+{
+    if(probe_vif==MMDRV_VIF_ID_INVALID)return;
+    struct umac_data *umacd=umac_data_get_umacd();
+    uint16_t ap_vif=umac_interface_get_vif_id(umacd,UMAC_INTERFACE_AP);
+    if(ap_vif>=UINT8_MAX)return;
+    struct mmdrv_rx_metadata *m=mmdrv_get_rx_metadata(packet);
+    if(m->flags&(MMDRV_RX_FLAG_ERROR|MMDRV_RX_FLAG_CRC_ERROR))return;
+    /* A real STA interface retains its own traffic. Only native AP, Mesh or
+     * unassigned broadcast metadata can enter this AP ownership decision. */
+    if(m->vif_id!=ap_vif && m->vif_id!=probe_vif && m->vif_id!=UINT8_MAX)return;
+    const struct umac_ap_data *ap=umac_data_get_ap(umacd);
+    if(!ap || !ap->config.ssid_len)return;
+    struct mmpktview *v=mmpkt_open(packet);size_t n=mmpkt_get_data_length(v);
+    if(m->flags&MMDRV_RX_FLAG_FCS_INCLUDED)n=n>=4?n-4:0;
+    const uint8_t *bytes=mmpkt_get_data_start(v);
+    enum shared_ap_rx_owner owner=shared_ap_rx_owner(bytes,n,ap->config.bssid,ap->config.ssid,ap->config.ssid_len);
+    if(owner!=SHARED_NOT_AP) {
+        unsigned seen=atomic_fetch_add(&ap_rx_seen,1)+1;uint8_t old=m->vif_id;
+        if(old!=ap_vif) {m->vif_id=ap_vif;atomic_fetch_add(&ap_rx_redirected,1);}
+        if(seen<=8)MMLOG_INF("AP RX owner=%u fc=%02x%02x firmware_vif=%u AP_vif=%u redirected=%u\n",
+            owner,bytes[1],bytes[0],old,ap_vif,old!=ap_vif);
+    }
+    mmpkt_close(&v);
+}
+#endif
 #if defined(AP_MESH_FW_CONFIG) && AP_MESH_FW_CONFIG
 extern int mmwlan_edgez_config_mesh(uint16_t vif, bool stop);
 extern int mmwlan_edgez_beacon_timer(uint16_t vif, bool enabled);
