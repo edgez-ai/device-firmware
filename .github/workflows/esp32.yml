@@ -10,6 +10,14 @@ on:
         description: Build passive dual-Beacon and Mesh-action receiver only
         type: boolean
         default: false
+      mesh_peer:
+        description: Build continuous source Mesh peer for the three-node bench
+        type: boolean
+        default: false
+      mesh_source_ref:
+        description: Exact edgez-halow-mesh source commit
+        type: string
+        default: 1a4a2c316dabdacfc6f6091a576a6dc94dc120e3
   push:
     branches: [main, 'codex/ht-hc33-independent']
     paths: ['firmware/esp32/**', 'firmware/src/**', 'third_party/wakaama', '.github/workflows/esp32.yml', '.github/scripts/**']
@@ -18,7 +26,7 @@ permissions:
   contents: read
 jobs:
   esp32:
-    if: ${{ !inputs.sta_probe && !inputs.raw_probe }}
+    if: ${{ !inputs.sta_probe && !inputs.raw_probe && !inputs.mesh_peer }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -74,13 +82,26 @@ jobs:
           retention-days: 7
 
   sta-probe:
-    if: ${{ inputs.sta_probe || inputs.raw_probe }}
+    if: ${{ inputs.sta_probe || inputs.raw_probe || inputs.mesh_peer }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Validate source Mesh reference
+        if: ${{ inputs.mesh_peer }}
+        env:
+          MESH_SOURCE_REF: ${{ inputs.mesh_source_ref }}
+        run: '[[ "$MESH_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v4
+        if: ${{ inputs.mesh_peer }}
+        with:
+          repository: edgez-ai/edgez-halow-mesh
+          ref: ${{ inputs.mesh_source_ref }}
+          path: mesh-source
+          token: ${{ secrets.GH_PERSONAL_ACCESS_TOKEN || github.token }}
+          persist-credentials: false
       - name: Check temporary credential parser
         run: |
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ifirmware/experiments/hc33_ap_mesh_probe/main tests/native/hc33_sta_credentials.c -o /tmp/sta-credentials
@@ -89,14 +110,21 @@ jobs:
         env:
           RAW_PROBE: ${{ inputs.raw_probe }}
           STA_PROBE: ${{ inputs.sta_probe }}
+          MESH_PEER: ${{ inputs.mesh_peer }}
         run: |
-          test "$RAW_PROBE/$STA_PROBE" != true/true
-          if [ "$RAW_PROBE" = true ]; then
+          selected=0
+          for mode in "$RAW_PROBE" "$STA_PROBE" "$MESH_PEER"; do
+            if [ "$mode" = true ]; then selected=$((selected+1)); fi
+          done
+          test "$selected" -eq 1
+          if [ "$MESH_PEER" = true ]; then
+            flags="-DHC33_MESH_PEER=ON -DHC33_MESH_PEER_CONTINUOUS=ON -DHC33_DUAL_BEACON_OBSERVER=OFF -DHC33_STA_UART=OFF -DHC33_STA_PING=OFF"
+          elif [ "$RAW_PROBE" = true ]; then
             flags="-DHC33_DUAL_BEACON_OBSERVER=ON -DHC33_STA_UART=OFF -DHC33_STA_PING=OFF"
           else
             flags="-DHC33_DUAL_BEACON_OBSERVER=OFF -DHC33_STA_UART=ON -DHC33_STA_PING=ON"
           fi
-          docker run --rm -v "$PWD:/project" -w /project/firmware/experiments/hc33_ap_mesh_probe -e IDF_TARGET=esp32s3 espressif/idf:v5.5.4 idf.py $flags build
+          docker run --rm -v "$PWD:/project" -w /project/firmware/experiments/hc33_ap_mesh_probe -e IDF_TARGET=esp32s3 -e EDGEZ_HALOW_MESH_SOURCE_ROOT=/project/mesh-source espressif/idf:v5.5.4 idf.py $flags build
       - name: Package application only
         run: |
           set -euo pipefail
@@ -110,10 +138,11 @@ jobs:
           cp FIRMWARE-LICENSING.md "$output/"
           cp "$project/sdkconfig" "$output/sdkconfig-build.txt"
           git rev-parse HEAD > "$output/SOURCE-MANIFEST.txt"
+          if [ -d mesh-source/.git ]; then git -C mesh-source rev-parse HEAD >> "$output/SOURCE-MANIFEST.txt"; fi
           git submodule status --recursive >> "$output/SOURCE-MANIFEST.txt"
           (cd "$output" && sha256sum *.bin *.elf > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: hc33-${{ inputs.raw_probe && 'raw-mpm' || 'sta-uart' }}-${{ github.sha }}
+          name: hc33-${{ inputs.mesh_peer && 'mesh-peer' || inputs.raw_probe && 'raw-mpm' || 'sta-uart' }}-${{ github.sha }}
           path: artifacts/hc33-sta-uart/
           retention-days: 3
