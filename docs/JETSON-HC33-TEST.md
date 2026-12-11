@@ -1,5 +1,78 @@
 # Jetson1 / HC33 gateway validation — 2026-12-11
 
+## Jetson targeted recovery implementation: acceptance still blocked
+
+Implemented in openwrt-firmware `51ba3f5`, `bd481ec`, `dc2432b`, and
+`b546336` on `codex/jetson-ap-mesh`. Morse hostap is pinned to
+`e7309b438eaec4b82f2db29e8ef7beaca3ca52c6`; the reproducible patch lives in
+`jetson/patches/hostap/001-open-mesh-peer-recovery.patch`. It is opt-in through
+`HALOW_MESH_OPEN_PROBE=1`, restricted to open Mesh, and rejected for SAE by
+configuration. AP credentials and existing installed radio drivers are retained.
+No MCU application was changed or flashed during these tests.
+
+Every 30 seconds, an established peer receives a duplicate MPM Open. A matching
+Confirm refreshes session confirmation age. A validated matching-MBSS protocol-0
+Open with a changed nonzero peer link ID during an outstanding probe rebuilds
+only that old peer through the ordinary FSM. Silence remains unverified/stale;
+it never triggers container/radio restarts. A gateway restart can expose the
+reverse mismatch: an open peer returns a Confirm naming the gateway's former
+link ID. The opt-in patch closes precisely that obsolete nonzero ID pair and
+holds only that peer for 30 seconds before normal discovery retries, without
+accepting the mismatched Confirm. Explicit peer removal also gets its missing
+HOLDING expiry timer. SAE/AMPE recovery and payload verification are not added.
+
+Actions [48774126195](https://github.com/edgez-ai/openwrt-firmware/actions/runs/48774126195)
+and [48775743151](https://github.com/edgez-ai/openwrt-firmware/actions/runs/48775743151)
+passed native builds, unit/configuration checks and image smoke checks. The first
+attempt (48773347249) failed on a missing `config.h` include and was corrected.
+Images were checksum-verified before loading. Installation used existing-driver
+mode; installed morse/dot11ah/mac80211 file hashes were unchanged. No module
+reload, MCU application/settings/factory flash write, erase/recover or
+device-data backup was performed. nRF settings/factory matched the existing reference in RAM.
+
+With the bd481ec gateway, isolated normal nRF MCU reset round 1 freshly
+authorized both named peers; the first two-link periodic summary was at 14.60 s,
+followed by 40 s stable with no radio restart, queue drop or failed TX. Round 2
+also authorized both and showed two links at 14.57 s, but the MM8108 firmware
+asserted `ab99326e11:384 (hart:2)` at 27.23 s. The gate failed and round 3 was
+not run. The old 90-second no-rejoin failure improved, but stability did not pass.
+The gateway container remained at `2026-12-11T11:40:05.915125239Z` throughout;
+137 samples showed AP ENABLED / DTIM10. Hostapd PID 775544, supplicant PID
+775563 and REST/DHCP PIDs remained unchanged. This is AP service/configuration
+evidence; it does not establish receiver-side Jetson AP Beacon delivery.
+
+The dc2432b image was separately deployed at
+`2026-12-11T11:51:16.579280977Z`. Its stale-Confirm warning appeared for HC33;
+HC33 removed/recreated that peer and a new Jetson ESTAB session was observed
+without an HC33 reset. Subsequent probes were not answered reliably, however,
+and direct MIB confirmation age exceeded 90 s. HC33's Jetson Beacon counters
+also stopped advancing normally. This is an observed initial recovery, not a
+stable HC33 link pass. The original automated status samples incorrectly lost
+valid MIB data: pinned `wpa_cli all_sta` returns 255 after normal end of iteration.
+Commit b546336 preserves that specific command's valid output, filters only
+confirmation fields and adds a regression test. Other commands still require
+zero exit status. Published `peer_health` distinguishes unverified/stale from
+recent peering confirmation and always reports `payload_verified=false`.
+The existing UI raw station display is unchanged.
+
+Repeated GPIO rail cycles did not consistently recover nRF: one capture
+asserted before Mesh interface creation, another asserted at 5.095 s even with
+the entire Jetson gateway stopped. Therefore this failure cannot be declared
+fixed by the gateway MPM patch. GPIO enable-latch readback was verified, but
+actual rail voltage was not measured; a full physical board power cycle was
+requested before further acceptance tests. No third reset or full data-path
+pass is claimed. HC33 was not reset or flashed in this phase.
+
+While awaiting that physical operation, Jetson was restored to healthy AP-only
+operation (DTIM10) with `HALOW_MESH_ENABLED=0` and
+`HALOW_MESH_OPEN_PROBE=0`; its start time is
+`2026-12-11T11:59:13.035707512Z`. The loaded dc2432b image is
+`sha256:1274001d2a335520d86e3a2cdefe241c6fbebbcbb43c2aec85c860ac259b98be`.
+nRF is not currently a working Mesh peer. The corrected b546336 status image
+is being built separately; this note must be updated after its deployment or
+any subsequent physical-recovery test. Raw UART/RTT and gateway observations
+remain local under artifacts/jetson-mesh-20261211; none are committed.
+
 ## nRF54 MCU restart test: Jetson auto-rejoin not passed
 
 Tested the retained nRF image 146aa76 with one normal J-Link/SYSRESETREQ reset
