@@ -237,3 +237,7 @@ static int relay_ap_config(const struct device *dev, enum ethernet_config_type t
   message(FATAL_ERROR "Native AP Ethernet target not found")
  endif()
 endif()
+
+if("$ENV{AP_MESH_AP_RELAY}" STREQUAL "1")
+ include("${CMAKE_CURRENT_LIST_DIR}/radio_trace.cmake")
+endif()
