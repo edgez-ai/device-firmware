@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include <string.h>
+#include <stdio.h>
+#include <stdint.h>
 #include "esp_log.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -8,6 +10,32 @@
 #include "mmhalow.h"
 #include "mmwlan.h"
 #include "nvs_flash.h"
+#if HC33_STA_UART
+#include "driver/uart.h"
+#include "sta_credentials.h"
+static struct sta_credentials credentials;
+static bool receive_credentials(void)
+{
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0,512,0,0,NULL,0));
+    char line[224]; size_t used=0;
+    puts("HC33_STA_CONFIG_READY"); fflush(stdout);
+    TickType_t deadline=xTaskGetTickCount()+pdMS_TO_TICKS(90000);
+    while((int32_t)(deadline-xTaskGetTickCount())>0) {
+        char c;
+        if(uart_read_bytes(UART_NUM_0,&c,1,pdMS_TO_TICKS(100))!=1) continue;
+        if(c=='\n') {
+            line[used]=0;
+            bool ok=sta_credentials_parse(line,&credentials);
+            memset(line,0,sizeof(line));
+            puts(ok?"HC33_STA_CONFIG_ACCEPTED":"HC33_STA_CONFIG_REJECTED");
+            return ok;
+        }
+        if(used+1>=sizeof(line)) { memset(line,0,sizeof(line));return false; }
+        line[used++]=c;
+    }
+    memset(line,0,sizeof(line));return false;
+}
+#endif
 #if defined(HC33_STA_PING) && HC33_STA_PING
 #include "ping/ping_sock.h"
 #include "lwip/ip_addr.h"
@@ -25,7 +53,19 @@ static void ping_ap(esp_netif_t *netif)
 {
     ping_done=xSemaphoreCreateBinary();if(!ping_done)return;
     esp_ping_config_t cfg=ESP_PING_DEFAULT_CONFIG();
-    IP_ADDR4(&cfg.target_addr,10,88,0,1);cfg.count=8;cfg.interval_ms=250;cfg.timeout_ms=1000;
+    #if HC33_STA_UART
+    esp_netif_ip_info_t info={0};
+    for(unsigned i=0;i<300;i++) {
+        if(esp_netif_get_ip_info(netif,&info)==ESP_OK && info.ip.addr && info.gw.addr) break;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    if(!info.ip.addr || !info.gw.addr) { ESP_LOGE("hc33_probe","DHCP timed out");vSemaphoreDelete(ping_done);return; }
+    ESP_LOGI("hc33_probe","DHCP PASS");
+    cfg.target_addr.type=IPADDR_TYPE_V4;cfg.target_addr.u_addr.ip4.addr=info.gw.addr;
+#else
+    IP_ADDR4(&cfg.target_addr,10,88,0,1);
+#endif
+    cfg.count=8;cfg.interval_ms=250;cfg.timeout_ms=1000;
     cfg.interface=esp_netif_get_netif_impl_index(netif);
     esp_ping_callbacks_t cb={.on_ping_end=ping_end};esp_ping_handle_t session=NULL;
     int rc=esp_ping_new_session(&cfg,&cb,&session);
@@ -37,7 +77,13 @@ static void ping_ap(esp_netif_t *netif)
 }
 #endif
 static const char *tag = "hc33_probe";
+#if HC33_STA_UART
+#define ap_name credentials.ssid
+#define ap_name_len credentials.ssid_len
+#else
 static const char ap_name[] = "EZ-AP-MESH-TEST";
+#define ap_name_len (sizeof(ap_name)-1)
+#endif
 static SemaphoreHandle_t scanned, associated;
 static bool found_ap;
 /* Called only on received Beacons from the associated AP by the native
@@ -70,8 +116,8 @@ static void scan_done(enum mmwlan_scan_state state, void *ctx)
 }
 static void scan_rx(const struct mmwlan_scan_result *entry, void *ctx)
 {
-    if (entry->ssid_len == sizeof(ap_name)-1 &&
-        !memcmp(entry->ssid, ap_name, sizeof(ap_name)-1)) {
+    if (entry->ssid_len == ap_name_len &&
+        !memcmp(entry->ssid, ap_name, ap_name_len)) {
         found_ap = true;
         ESP_LOGI(tag, "Target AP found: RSSI=%d bandwidth=%u MHz", entry->rssi, entry->op_bw_mhz);
         ESP_LOGI(tag, "Air scan beacon interval=%u TU", entry->beacon_interval);
@@ -101,6 +147,9 @@ static void sta_status(enum mmwlan_sta_state state)
 void app_main(void)
 {
     ESP_LOGI(tag, "HC33 AP probe; US915; Bluetooth disabled; no provisioning/NVS writes");
+#if HC33_STA_UART
+    if(!receive_credentials()) { ESP_LOGE(tag,"No valid temporary configuration");return; }
+#endif
     ESP_ERROR_CHECK(nvs_flash_init()); /* Never erase persisted data on errors. */
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(esp_netif_init());
@@ -112,10 +161,12 @@ void app_main(void)
 #if defined(HC33_STA_PING) && HC33_STA_PING
     esp_netif_t *netif=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     if(!netif){ESP_LOGE(tag,"HaLow netif missing");return;}
+    #if !HC33_STA_UART
     int dhcp=esp_netif_dhcpc_stop(netif);
     if(dhcp!=ESP_OK && dhcp!=ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED){ESP_LOGE(tag,"DHCP stop failed: %d",dhcp);return;}
     esp_netif_ip_info_t ip={0};IP4_ADDR(&ip.ip,10,88,0,2);IP4_ADDR(&ip.gw,10,88,0,1);IP4_ADDR(&ip.netmask,255,255,255,0);
     ESP_ERROR_CHECK(esp_netif_set_ip_info(netif,&ip));
+    #endif
 #endif
     struct mmhalow_scan_args args = { .complete_cb=scan_done, .rx_cb=scan_rx };
     rc = mmhalow_scan(&args);
@@ -124,9 +175,19 @@ void app_main(void)
     }
     if (!found_ap) { ESP_LOGW(tag,"Target AP not observed; no association attempted"); return; }
     mmhalow_wifi_config_t conf = { .sta=MMWLAN_STA_ARGS_INIT };
-    memcpy(conf.sta.ssid, ap_name, sizeof(ap_name)-1);
-    conf.sta.ssid_len=sizeof(ap_name)-1; conf.sta.security_type=MMWLAN_OPEN;
+    memcpy(conf.sta.ssid, ap_name, ap_name_len);
+    conf.sta.ssid_len=ap_name_len; conf.sta.security_type=MMWLAN_OPEN;
+#if HC33_STA_UART
+    if(credentials.password[0]) {
+        conf.sta.security_type=MMWLAN_SAE;
+        memcpy(conf.sta.passphrase,credentials.password,sizeof(credentials.password));
+    }
+#endif
     rc=mmhalow_set_config(WIFI_IF_STA,&conf);
+#if HC33_STA_UART
+    memset(&credentials,0,sizeof(credentials));
+    memset(conf.sta.passphrase,0,sizeof(conf.sta.passphrase));
+#endif
     if (!rc) rc=mmhalow_connect(sta_status);
     if (rc || xSemaphoreTake(associated,pdMS_TO_TICKS(30000)) != pdTRUE) {
         ESP_LOGE(tag,"AP association failed/timed out: %d",rc);

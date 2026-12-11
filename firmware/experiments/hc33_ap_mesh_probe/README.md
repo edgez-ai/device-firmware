@@ -250,3 +250,20 @@ counters while suppressing repetitive per-Beacon logging. Allocations stay
 bounded. The HC33 event queue is released only after the RF callback worker is
 unbound when a runtime exits. Continuous mode is still an explicit open,
 no-forwarding diagnostic application; it does not enable security or routing.
+
+## Temporary credentials for a configured gateway
+
+Dispatch `Build HT-HC33 firmware` with `sta_probe=true` to build only the native
+STA test in the pinned ESP-IDF container. `HC33_STA_UART=ON` keeps credentials
+out of source, build arguments and artifacts. On UART0 at 115200 baud the image
+prints `HC33_STA_CONFIG_READY`, then accepts one line within 90 seconds:
+`HC33_STA <SSID encoded as hex> <password encoded as hex, or '-' for open>`.
+Hex is transport encoding, not encryption: supply it only over the local USB
+connection. The input is never echoed or saved to NVS. A secured network uses
+native SAE with PMF; credentials are copied to the native adapter's RAM.
+
+This mode uses DHCP, pings the obtained gateway eight times, and retains the
+40-frame received-Beacon TIM observer. Association, DHCP, ping and received
+DTIM are separate reported checks. It does not run Mesh or change the gateway.
+Program only the existing 3 MiB application slot at 0x10000 after checking
+board identity and partition layout; never flash CI bootloader/partition files.

@@ -1,6 +1,11 @@
 name: Build HT-HC33 firmware
 on:
   workflow_dispatch:
+    inputs:
+      sta_probe:
+        description: Build the temporary-UART HC33 native STA gateway probe only
+        type: boolean
+        default: false
   push:
     branches: [main, 'codex/ht-hc33-independent']
     paths: ['firmware/esp32/**', 'firmware/src/**', 'third_party/wakaama', '.github/workflows/esp32.yml', '.github/scripts/**']
@@ -9,6 +14,7 @@ permissions:
   contents: read
 jobs:
   esp32:
+    if: ${{ !inputs.sta_probe }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -62,3 +68,38 @@ jobs:
           name: ez-dev01-${{ github.sha }}
           path: artifacts/ez-dev01/
           retention-days: 7
+
+  sta-probe:
+    if: ${{ inputs.sta_probe }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Check temporary credential parser
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ifirmware/experiments/hc33_ap_mesh_probe/main tests/native/hc33_sta_credentials.c -o /tmp/sta-credentials
+          /tmp/sta-credentials
+      - name: Build native STA probe (no embedded credentials)
+        run: |
+          docker run --rm -v "$PWD:/project" -w /project/firmware/experiments/hc33_ap_mesh_probe -e IDF_TARGET=esp32s3 espressif/idf:v5.5.4 idf.py -DHC33_STA_UART=ON -DHC33_STA_PING=ON build
+      - name: Package application only
+        run: |
+          set -euo pipefail
+          output=artifacts/hc33-sta-uart
+          project=firmware/experiments/hc33_ap_mesh_probe
+          mkdir -p "$output/licenses"
+          test "$(stat -c %s "$project/build/hc33_ap_mesh_probe.bin")" -lt 3145728
+          cp "$project/build/hc33_ap_mesh_probe.bin" "$project/build/hc33_ap_mesh_probe.elf" "$output/"
+          cp LICENSE "$output/licenses/DEVICE-FIRMWARE-APACHE-2.0"
+          cp firmware/esp32/platforms/esp-halow/halow/components/mm-iot-sdk/LICENSES/* "$output/licenses/"
+          cp FIRMWARE-LICENSING.md "$output/"
+          git rev-parse HEAD > "$output/SOURCE-MANIFEST.txt"
+          git submodule status --recursive >> "$output/SOURCE-MANIFEST.txt"
+          (cd "$output" && sha256sum *.bin *.elf > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hc33-sta-uart-${{ github.sha }}
+          path: artifacts/hc33-sta-uart/
+          retention-days: 3
