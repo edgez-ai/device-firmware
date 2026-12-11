@@ -2,6 +2,7 @@
  * Explicit, bounded open-Mesh peer. No production service/provisioning/NVS writes.
  */
 #include <string.h>
+#include <stdlib.h>
 #include <stdatomic.h>
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -46,9 +47,17 @@ static void queue_tx(void *ctx,const struct edgez_umac_tx_status *s)
 static void diagnostic(void *ctx,enum edgez_diagnostic_level level,const char *component,const char *message)
 {
     (void)ctx;
-    /* Per-beacon TX already has counters; retain peering/state diagnostics. */
-    if((!strcmp(component,"tx") && strstr(message,"subtype=8 ")) ||
-       (!strcmp(component,"rx") && (strstr(message,"fc=0x0080") || strstr(message,"beacon peer="))))return;
+    /* Periodic counters cover discovery. Do not block the radio/application
+     * queues on two UART log lines for every S1G/legacy Beacon. */
+    if(!strcmp(component,"tx") && strstr(message,"subtype=8 "))return;
+    if(!strcmp(component,"rx")) {
+        const char *fc_text=strstr(message,"fc=0x");
+        if(fc_text) {
+            unsigned long fc=strtoul(fc_text+5,NULL,16);
+            if((fc&0xfcU)==0x80U || (fc&0xffU)==0x1cU)return;
+        }
+        if(strstr(message,"beacon peer="))return;
+    }
     ESP_LOGI(tag,"core[%s] %s",component,message);(void)level;
 }
 static int set_template(void *ctx,uint16_t vif,const struct edgez_rf_beacon_template *frame)
@@ -81,7 +90,7 @@ void app_main(void)
         .channel={914500000,1,1,0},.mesh_id=SHARED_MESH_ID,.mesh_id_length=sizeof(SHARED_MESH_ID)-1,
         .beacon_interval_tu=100,.dtim_period=10,.mcs=0,.attempts=2,.secure=false,
         .events={.unsupported=unsupported,.tx_status=status,.hardware_restart_required=restart}};
-    events=xQueueCreate(32,sizeof(struct peer_event));if(!events){ESP_LOGE(tag,"event queue allocation failed");return;}
+    events=xQueueCreate(64,sizeof(struct peer_event));if(!events){ESP_LOGE(tag,"event queue allocation failed");return;}
     static const struct edgez_umac_event_ops observer_ops={.rx_frame=queue_rx,.tx_status=queue_tx,.hardware_restart_required=restart};
     rc=edgez_umac_mesh_runtime_init(&runtime,&cfg);
     if(!rc)rc=edgez_umac_attach_observer(&observer,&observer_ops,NULL);
