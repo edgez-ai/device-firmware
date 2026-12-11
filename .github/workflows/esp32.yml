@@ -131,7 +131,9 @@ jobs:
           else
             flags="-DHC33_DUAL_BEACON_OBSERVER=OFF -DHC33_STA_UART=ON -DHC33_STA_PING=ON"
           fi
-          docker run --rm -v "$PWD:/project" -w /project/firmware/experiments/hc33_ap_mesh_probe -e IDF_TARGET=esp32s3 -e EDGEZ_HALOW_MESH_SOURCE_ROOT=/project/mesh-source espressif/idf:v5.5.4 idf.py $flags build
+          mesh_source=
+          if [ "$MESH_PEER" = true ]; then mesh_source=/project/mesh-source; fi
+          docker run --rm -v "$PWD:/project" -w /project/firmware/experiments/hc33_ap_mesh_probe -e IDF_TARGET=esp32s3 -e EDGEZ_HALOW_MESH_SOURCE_ROOT="$mesh_source" espressif/idf:v5.5.4 idf.py $flags build
       - name: Package application only
         run: |
           set -euo pipefail

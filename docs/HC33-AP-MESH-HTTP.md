@@ -21,11 +21,10 @@ GitHub Actions only: firmware.yml `mesh_probe=true`, `batman_http=true`,
 and application-only flashing must preserve factory/settings/NVS. No full erase
 or new device-data backup. Existing known-good images remain available.
 
-The HTTP probe first requests `/` as a control, then the exact supplied URL
-`http://example.com/http://example.com/`, whose path is `/http://example.com/`.
-The server may return a non-200 status for that path; report the actual status
-separately from transport success. Packet capture must confirm HC33's source
-10.84.0.2, DNS, HTTP Host and request path through Jetson. AP association,
-Mesh peering or a host-local HTTP result alone does not pass this test.
+The HTTP probe requests only `http://example.com/`, as corrected by the user.
+It checks the associated BSSID against nRF AP 52:37:cd:f3:5b:b6 before HTTP.
+Packet capture must confirm HC33's source 10.84.0.2, DNS, HTTP Host and `/`
+request path through Jetson. AP association, Mesh peering or a host-local HTTP
+result alone does not pass this test.
 
 Status: building the separate paired test profiles; not yet deployed/tested.

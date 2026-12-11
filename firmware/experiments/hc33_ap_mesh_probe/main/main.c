@@ -230,6 +230,14 @@ void app_main(void)
         ESP_LOGE(tag,"AP association failed/timed out: %d",rc);
         mmwlan_sta_disable(); return;
     }
+#if HC33_STA_HTTP
+    const uint8_t expected[6]={0x52,0x37,0xcd,0xf3,0x5b,0xb6};
+    uint8_t bssid[6]={0},mac[6]={0};
+    if(mmwlan_get_bssid(bssid) || mmwlan_get_mac_addr(mac))return;
+    ESP_LOGI(tag,"STA MAC=%02x:%02x:%02x:%02x:%02x:%02x BSSID=%02x:%02x:%02x:%02x:%02x:%02x",
+             mac[0],mac[1],mac[2],mac[3],mac[4],mac[5],bssid[0],bssid[1],bssid[2],bssid[3],bssid[4],bssid[5]);
+    if(memcmp(bssid,expected,6)) {ESP_LOGE(tag,"Unexpected AP BSSID; no HTTP attempted");mmwlan_sta_disable();return;}
+#endif
     ESP_LOGI(tag,"AP ASSOCIATION PASS; DHCP/IP traffic and Mesh peering are separate checks");
 #if defined(HC33_STA_PING) && HC33_STA_PING
     ping_ap(netif);

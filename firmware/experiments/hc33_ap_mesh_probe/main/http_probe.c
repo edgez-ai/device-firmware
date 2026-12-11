@@ -11,8 +11,8 @@
 #include "lwip/netdb.h"
 void hc33_http_probe(esp_netif_t *netif)
 {
-    const char *paths[]={"/","/http://example.com/"};
-    for(unsigned path=0;path<2;path++) {
+    const char *paths[]={"/"};
+    for(unsigned path=0;path<1;path++) {
         bool done=false;
         for(unsigned attempt=1;attempt<=5 && !done;attempt++) {
             struct addrinfo hints={.ai_family=AF_INET,.ai_socktype=SOCK_STREAM},*ai=NULL;
