@@ -35,6 +35,41 @@ MAC fields are redacted. See the HC33 experiment README for the receiver and
 portable parser tests. No device backup is needed for subsequent tests in
 this session; existing verified rollback images are reused.
 
+## Cross-node Mesh peering milestone
+
+The source-built HC33 RF-only peer and nRF shared AP/Mesh backend now complete
+real open-Mesh peering on US 914.5 MHz/1 MHz, Mesh ID `EZ-MESH-TEST`.
+Both use the same editable Mesh core checkpoint `c216b88c`; native radio
+ownership differs appropriately between the standalone HC33 and shared nRF AP.
+HC33 application-only programming passed full digest verification.
+
+During the bounded hardware test, nRF reported one discovered/allocated peer
+and **one ESTABLISHED link**. Its native peer state updates for ASSOCIATED and
+AUTHORIZED both returned zero. HC33 independently received the nRF Mesh
+Beacons, exchanged MPM actions and reported one ESTABLISHED peer with firmware
+peer programming status zero. This is cross-node RX/MPM/FSM evidence, not an
+ADD_INTERFACE or TX-completion-only claim.
+
+HC33 was reset again while nRF Mesh remained active. Its new runtime completed
+peering again; both sides then continued reporting ESTABLISHED. The last nRF
+active snapshot received 941 frames and completed 1004 queued management
+transmissions, with zero reported TX failures or event drops. After rejoin,
+HC33 reported zero protocol-operation failures, TX failures, restarts or queue
+drops. Counts are periodic snapshots, not full-window traffic totals.
+
+The nRF diagnostic window stopped after 120 seconds, successfully removed its
+Mesh VIF and retained the AP. Settings/factory matched the existing reference.
+Evidence, matched ELF/images and phase summaries remain local under
+`artifacts/ap-mesh-apsta-20261210/mesh-pair-*` and `runtime-peer-*`.
+
+HC33's Mesh firmware filter did not report foreign infrastructure AP Beacons
+in this mode (AP counter zero); that does not contradict the independently
+validated dual-monitor Beacon and AP/STA IP milestones above. This test proves
+Mesh peering with AP locally active, while the separate STA/traffic test proves
+AP data alongside active Mesh transmission. A third simultaneous STA client,
+secure SAE/AMPE, Mesh payload forwarding and sustained throughput are outside
+these measured gates. The diagnostic remains explicitly open/no-forwarding.
+
 ## AP/STA IP milestone: correct SAP selection
 
 The shared debug entry now selects the **actual Morse AP device API** instead

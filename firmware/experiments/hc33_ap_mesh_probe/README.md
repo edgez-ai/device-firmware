@@ -226,3 +226,9 @@ boot, HC33 reset/associated before Mesh START and twice during active Mesh;
 all three windows received eight of eight ICMP replies and 40 DTIM-period-10
 Beacons each. See the latest milestone in `docs/AP-MESH-SHARED-DEBUG.md`.
 The earlier failed IP measurements above are historical, not the current gate.
+
+Hardware Mesh milestone: the RF-only application completed open MPM peering
+with nRF54 AP/Mesh, independently reporting one ESTABLISHED peer on both ends.
+A fresh HC33 reset during active nRF Mesh also rejoined successfully. Received
+Mesh Beacons/MPM actions and firmware peer-state updates provide the evidence;
+no secure data forwarding is claimed. See the latest shared-debug milestone.
