@@ -60,17 +60,24 @@ static void shared_command(struct umac_data *umacd, const struct umac_evt *evt)
     case SHARED_TX: {
         const struct edgez_umac_tx_request *tx = r->tx;
         if (!tx || !tx->frame || tx->frame_length < 24 || tx->frame_length > SHARED_FRAME_MAX ||
-            tx->hardware_encrypt || tx->frame_type != EDGEZ_UMAC_TX_MANAGEMENT || tx->bandwidth_mhz != 1) break;
+            tx->hardware_encrypt || tx->bandwidth_mhz != 1) break;
+        bool mgmt=tx->frame_type==EDGEZ_UMAC_TX_MANAGEMENT;
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+        if(!mgmt && (tx->frame_type!=EDGEZ_UMAC_TX_DATA || tx->tid>7 ||
+            tx->frame_length<38 || (tx->frame[0]&0xfc)!=0x88 || (tx->frame[1]&3)!=3))break;
+#else
+        if(!mgmt)break;
+#endif
         unsigned slot;
         MMOSAL_TASK_ENTER_CRITICAL();
         for (slot=0;slot<8 && shared_pending[slot].packet;slot++) {}
         MMOSAL_TASK_EXIT_CRITICAL();
         if (slot==8) { rc=MMWLAN_UNAVAILABLE; break; }
-        struct mmpkt *p = mmdrv_alloc_mmpkt_for_tx(MMDRV_PKT_CLASS_MGMT,0,tx->frame_length);
+        struct mmpkt *p = mmdrv_alloc_mmpkt_for_tx(mgmt ? MMDRV_PKT_CLASS_MGMT : MMDRV_PKT_CLASS_DATA_TID0,0,tx->frame_length);
         if (!p) { rc=MMWLAN_NO_MEM; break; }
         struct mmpktview *v = mmpkt_open(p);mmpkt_append_data(v,tx->frame,tx->frame_length);mmpkt_close(&v);
         struct mmdrv_tx_metadata *m = mmdrv_get_tx_metadata(p);
-        m->vif_id=r->vif;m->aid=tx->aid;m->tid=MMWLAN_MAX_QOS_TID;m->is_mgmt=true;
+        m->vif_id=r->vif;m->aid=tx->aid;m->tid=mgmt ? MMWLAN_MAX_QOS_TID : tx->tid;m->is_mgmt=mgmt;
         m->flags=MMDRV_TX_FLAG_IMMEDIATE_REPORT | (tx->no_ack ? MMDRV_TX_FLAG_NO_ACK : 0);
         memset(&m->rc_data,0,sizeof(m->rc_data));
         m->rc_data.rates[0].rate=tx->mcs;m->rc_data.rates[0].attempts=tx->attempts;
@@ -78,7 +85,7 @@ static void shared_command(struct umac_data *umacd, const struct umac_evt *evt)
         m->rc_data.rates[0].ss=MMRC_SPATIAL_STREAM_1;
         for(unsigned i=1;i<MMRC_MAX_CHAIN_LENGTH;i++) m->rc_data.rates[i].rate=MMRC_MCS_UNUSED;
         MMOSAL_TASK_ENTER_CRITICAL();shared_pending[slot].packet=p;shared_pending[slot].token=tx->token;MMOSAL_TASK_EXIT_CRITICAL();
-        rc=mmdrv_tx_frame(p,true);
+        rc=mmdrv_tx_frame(p,mgmt);
         if (rc) { bool release; MMOSAL_TASK_ENTER_CRITICAL();release=shared_pending[slot].packet==p;shared_pending[slot].packet=NULL;MMOSAL_TASK_EXIT_CRITICAL();if(release)mmpkt_release(p); }
         break;
     }
@@ -106,7 +113,17 @@ bool mmwlan_shared_rx(struct mmpkt *p,uint16_t channel)
     if (m->flags & MMDRV_RX_FLAG_FCS_INCLUDED) n=n>4 ? n-4 : 0;
     /* Observe foreign beacons too; leave native AP packet ownership untouched. */
     bool beacon=n>=24 && (data[0]&0xfc)==0x80;
-    if (n && (owned || beacon)) {
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+    /* Linux multicast Mesh data uses a three-address QoS header. Observe it
+     * even if firmware marks the receiving VIF as broadcast/unknown. Do not
+     * take native AP data: require group RA and Mesh-Control-present. */
+    bool group_mesh=n>=32 && (data[0]&0xfc)==0x88 && !(data[1]&0x40) &&
+        (data[4]&1) && (data[25]&1);
+    if(group_mesh && m->vif_id==UINT8_MAX)owned=true;
+#else
+    bool group_mesh=false;
+#endif
+    if (n && (owned || beacon || group_mesh)) {
         struct edgez_umac_rx_frame f={.data=data,.length=n,.frequency_hz=(uint32_t)m->freq_100khz*100000U,
             .timestamp_ms=m->read_timestamp_ms,.rssi_dbm=m->rssi,.noise_dbm=m->noise_dbm,
             .driver_channel=channel,.bandwidth_mhz=m->bw_mhz,.vif_id=m->vif_id,

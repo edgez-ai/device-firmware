@@ -23,3 +23,5 @@ os.environ["AP_MESH_SHARED_DEBUG"] = env.GetProjectOption("custom_shared_mesh_de
 os.environ["AP_MESH_LIFECYCLE_CONTROL"] = env.GetProjectOption("custom_mesh_lifecycle", "0")
 os.environ["AP_MESH_PREALLOCATE"] = env.GetProjectOption("custom_mesh_preallocate", "0")
 os.environ["AP_MESH_FW_CONFIG"] = env.GetProjectOption("custom_mesh_fw_config", "0")
+
+os.environ["AP_MESH_BATMAN_HTTP"] = env.GetProjectOption("custom_batman_http", "0")

@@ -6,6 +6,10 @@ on:
         description: Build the explicit nRF54 AP + Mesh debug bench only
         type: boolean
         default: false
+      batman_http:
+        description: Add the isolated BATMAN_IV example.com HTTP test to mesh_probe
+        type: boolean
+        default: false
       mesh_source_ref:
         description: Exact private Mesh source commit for the diagnostic image
         type: string
@@ -41,6 +45,9 @@ jobs:
     needs: motion
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      PROBE_ENV: ${{ inputs.batman_http && 'ap-mesh-batman-http-dtim10-us915' || 'ap-mesh-openwrt-live-early-dtim10-us915' }}
+      PROBE_ARTIFACT: ${{ inputs.batman_http && 'nrf54-ap-mesh-batman-http' || 'nrf54-ap-mesh-probe' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,6 +94,9 @@ jobs:
     if: ${{ inputs.mesh_probe }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      PROBE_ENV: ${{ inputs.batman_http && 'ap-mesh-batman-http-dtim10-us915' || 'ap-mesh-openwrt-live-early-dtim10-us915' }}
+      PROBE_ARTIFACT: ${{ inputs.batman_http && 'nrf54-ap-mesh-batman-http' || 'nrf54-ap-mesh-probe' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,8 +120,8 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined \
             -DEDGEZ_RF_API_ROOT="$PWD/firmware/platforms/mm-iot-zephyr/submodules/edgez-rf-api" \
             -DEDGEZ_RF_MORSEMICRO_ROOT="$PWD/firmware/platforms/mm-iot-zephyr/submodules/edgez-rf-morsemicro"
-          cmake --build /tmp/mesh-tests --target edgez_umac_mesh_runtime_test edgez_umac_mesh_controller_test edgez_mesh_mpm_test edgez_umac_mesh_ops_test --parallel 4
-          ctest --test-dir /tmp/mesh-tests -R '^(edgez_umac_mesh_runtime_test|edgez_umac_mesh_controller_test|edgez_mesh_mpm_test|edgez_umac_mesh_ops_test)$' --output-on-failure
+          cmake --build /tmp/mesh-tests --target edgez_umac_mesh_runtime_test edgez_umac_mesh_controller_test edgez_mesh_mpm_test edgez_umac_mesh_ops_test edgez_batman_adv_lite_test edgez_mesh_data_frame_test edgez_mesh_rx_test --parallel 4
+          ctest --test-dir /tmp/mesh-tests -R '^(edgez_umac_mesh_runtime_test|edgez_umac_mesh_controller_test|edgez_mesh_mpm_test|edgez_umac_mesh_ops_test|edgez_batman_adv_lite_test|edgez_mesh_data_frame_test|edgez_mesh_rx_test)$' --output-on-failure
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -126,12 +136,12 @@ jobs:
         run: |
           export EDGEZ_HALOW_MESH_SOURCE_ROOT="$PWD/mesh-source"
           export EZ_DEV54_NINJA="$(command -v ninja)"
-          pio run -d firmware/experiments/ap_mesh_us915 -e ap-mesh-openwrt-live-early-dtim10-us915
+          pio run -d firmware/experiments/ap_mesh_us915 -e "$PROBE_ENV"
       - name: Package application and source identities
         run: |
           set -euo pipefail
-          build=artifacts/ap-mesh-us915/build/ap-mesh-openwrt-live-early-dtim10-us915
-          output=artifacts/nrf54-ap-mesh-probe
+          build="artifacts/ap-mesh-us915/build/$PROBE_ENV"
+          output="artifacts/$PROBE_ARTIFACT"
           mkdir -p "$output/licenses"
           cp "$build/firmware.hex" "$build/firmware.elf" "$output/"
           cp "$build/zephyr/.config" "$output/zephyr.config"
@@ -145,6 +155,6 @@ jobs:
           (cd "$output" && sha256sum firmware.hex firmware.elf zephyr.config > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: nrf54-ap-mesh-probe-${{ github.sha }}
-          path: artifacts/nrf54-ap-mesh-probe/
+          name: ${{ env.PROBE_ARTIFACT }}-${{ github.sha }}
+          path: artifacts/${{ env.PROBE_ARTIFACT }}/
           retention-days: 3

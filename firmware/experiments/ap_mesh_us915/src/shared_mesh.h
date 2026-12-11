@@ -2,7 +2,11 @@
 #pragma once
 #include "edgez_rf_backend.h"
 struct mmpkt;
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+#define SHARED_FRAME_MAX 1664U
+#else
 #define SHARED_FRAME_MAX 768U
+#endif
 struct shared_radio_request {
     enum { SHARED_VALIDATE, SHARED_REMOVE, SHARED_CHANNEL, SHARED_BSS, SHARED_PEER, SHARED_TX } op;
     uint16_t vif, aid, interval;

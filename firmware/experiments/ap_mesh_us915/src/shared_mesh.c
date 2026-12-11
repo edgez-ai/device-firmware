@@ -12,6 +12,9 @@
 #include "edgez_umac_mesh_runtime.h"
 #include "shared_mesh.h"
 #include "shared_policy.h"
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+#include "batman_http.h"
+#endif
 #include "mmwlan.h"
 #ifndef AP_MESH_RUN_SECONDS
 #define AP_MESH_RUN_SECONDS 120
@@ -118,7 +121,14 @@ static const struct edgez_rf_backend_ops ops={.abi_version=EDGEZ_RF_BACKEND_ABI_
     .remove_interface=remove_if,.set_channel=channel,.configure_bss=bss,.set_beacon_template=template,.set_beaconing=beaconing,
     .set_peer_state=peer,.install_key=key,.disable_key=unkey,.transmit=transmit};
 static int data(void *ctx,const struct edgez_umac_rx_frame *r,const struct edgez_mesh_rx_data *f)
-{(void)ctx;(void)r;(void)f;data_count++;return -ENOTSUP;}
+{
+    (void)ctx;(void)r;data_count++;
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+    return batman_http_receive(f);
+#else
+    (void)f;return -ENOTSUP;
+#endif
+}
 int shared_mesh_run(void)
 {
     struct edgez_umac_mesh_runtime_config cfg={.radio=&ops,.country_code="US",
@@ -132,6 +142,9 @@ int shared_mesh_run(void)
     if(!rc)rc=edgez_umac_mesh_runtime_start(&runtime);
     LOG_INF("stage=runtime_start rc=%d running=%d last_driver=%d",rc,runtime.running,runtime.umac.last_driver_status);
     if(rc)return rc;
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+    batman_http_init(&runtime,cfg.local_mac);
+#endif
     LOG_WRN("DIAGNOSTIC open Mesh, no secure keys or forwarding; peer state requires actual MPM exchange");
     LOG_INF("stage=window seconds=%u continuous=%u",(unsigned)AP_MESH_RUN_SECONDS,AP_MESH_RUN_SECONDS==0);
     int64_t end=AP_MESH_RUN_SECONDS ? k_uptime_get()+AP_MESH_RUN_SECONDS*1000LL : 0,next=0,summary=0;unsigned seq=0;
@@ -144,10 +157,18 @@ int shared_mesh_run(void)
                     LOG_INF("stage=mpm_done action=%u seq=%u flags=%u tries=%u",e->bytes[25],
                         (unsigned)((e->bytes[22]|e->bytes[23]<<8)>>4),e->status.status_flags,e->status.attempts);
                 edgez_umac_dispatch_tx_status(&runtime.umac,&e->status);
-            } else {rx_count++;edgez_umac_dispatch_rx_frame(&runtime.umac,&e->rx);}
+            } else {rx_count++;
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+                if(!batman_http_raw_receive(&e->rx))
+#endif
+                edgez_umac_dispatch_rx_frame(&runtime.umac,&e->rx);
+            }
             k_mem_slab_free(&mesh_events,e);
         }
         edgez_umac_mesh_runtime_tick(&runtime,(uint32_t)now);
+#if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
+        batman_http_tick();
+#endif
         if(beacon_enabled && now>=next) {
             beacon[22]=(uint8_t)(seq<<4);beacon[23]=(uint8_t)(seq>>4);seq++;
             const struct edgez_umac_tx_request tx={.token=0x10000+seq,.frame=beacon,.frame_length=beacon_len,
