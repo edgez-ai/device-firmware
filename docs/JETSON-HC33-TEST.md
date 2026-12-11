@@ -1,5 +1,56 @@
 # Jetson1 / HC33 gateway validation — 2026-12-11
 
+## After user-reported nRF and HC33 reboots: initial peering, then stale
+
+User confirmed rebooting both boards. HC33's fresh uptime (~71 s at the first
+captured summary), one established neighbor, and advancing received nRF AP/TIM10
+and Mesh counters established a working initial endpoint baseline. No firmware
+was programmed. Jetson's existing b546336 image was reconfigured from AP-only
+to open AP+Mesh with session probes, retaining AP credentials and installed
+radio drivers. Container start: `2026-12-11T12:41:19.894149612Z`.
+
+Both named Jetson peers initially returned matching session confirmations.
+Direct MIB ages were 6 s with no pending probe; the actual REST response now
+reported both peers as `peering-confirmed` with age 4 s and
+`payload_verified=false`. This positively validates b546336's pinned CLI EOF
+handling on the live bench. HC33 also reported two established neighbors,
+zero operation failures, zero failed TX, no radio restart and no queue drop in
+its initial summaries. Received Jetson Mesh Beacon counts advanced to 701.
+
+The longer run failed. Confirmation ages later stopped refreshing for both
+Jetson peers while kernel rows remained ESTAB. The 240-second gateway capture
+contains 79 samples, all with AP ENABLED / DTIM10 and the same container start.
+Each peer had 46 `peering-confirmed` samples followed by 33 `stale` samples;
+the first stale sample was at observation elapsed 141.11 s (age 95 s), and the
+last at 239.29 s (age 190 s). Those labels use the documented 90-second age
+window and do not imply continuously successful probes throughout that window.
+HC33's nRF AP/TIM10 counters reached 1541 and then stopped; its Jetson Beacon
+counter also ceased advancing normally. Thus startup peering is reproduced,
+but stable three-node operation and the three-isolated-nRF-reset gate are not
+accepted. No new nRF firmware assert is claimed without readable RTT logs.
+
+nRF SWD access is now an independent blocker: probe 607000398 reports target
+voltage around 3.27-3.30 V, but CPU/flash reads fail. The Python tooling had
+auto-selected J-Link 8.96; explicitly retrying installed 9.30a also failed.
+Lower-clock attach, one reset-line attach (reset released afterward), and a
+read-only CoreSight DP register-ID check failed. No erase, recover, unsecure
+or flash operation was attempted. The retained image's actual zephyr.config
+has APPROTECT/secure APPROTECT disabled and RTT no-block/drop modes enabled;
+there is no evidence justifying a destructive unlock or a claim that blocking
+RTT caused this failure. Fresh settings/factory readback could not be completed.
+The user was asked to check/reseat the SWD cable while keeping the board powered.
+
+While awaiting that physical check, Jetson was returned to healthy AP-only /
+DTIM10 with Mesh and probes disabled at
+`2026-12-11T12:50:38.322323717Z`. Image remains b546336 /
+`sha256:46db9eba160ea62d459c419866f86888114f52e8cdc5e0dbd6fcf91d85a54578`.
+Jetson firmware health query succeeded, operating channel read back
+914.5 MHz / 1 MHz, and configured duty cycle was 100%; these local checks do
+not establish receiver-side AP delivery or working Mesh payload traffic.
+Raw captures remain local as `hc33-cold-user-reboot-observer.log`,
+`nrf-cold-user-reboot-initial.log`, and `jetson-cold-user-reboot-observe.jsonl`.
+No device-data backup, application build or firmware flash was performed.
+
 ## Jetson targeted recovery implementation: acceptance still blocked
 
 Implemented in openwrt-firmware `51ba3f5`, `bd481ec`, `dc2432b`, and
