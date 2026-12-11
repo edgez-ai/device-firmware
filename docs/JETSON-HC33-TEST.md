@@ -105,3 +105,36 @@ assert and currently reports mesh VIF allocation=-3 in fresh capture. Its
 settings/factory readback still matches the retained reference. No new nRF54
 firmware or device-data write was made during these HC33 tests, and no
 nRF54-to-Jetson peer establishment is claimed.
+
+## nRF54 follow-up: remote rail cycle and unknown Open (2026-12-11)
+
+A normal J-Link MCU reset reproduced `FW assert ab99326e11:384 (hart:2)`
+before Mesh startup, including with Jetson Mesh removed for an AP-only control.
+Jetson was restored to AP + Mesh after the control. This is separate from slot
+exhaustion: the subsequent interface command times out after the firmware assert.
+
+The carrier overlay and WNM pin document identify P2.00 as active-high HaLow
+supply enable, P1.04 as RESETn and P1.05 as WAKE. No independent carrier schematic
+was found in the checked local repositories/downloads. Readback confirmed the
+expected GPIO configuration. With the MCU halted, SPIM00 was stopped/disabled,
+RESETn/WAKE held low and the remaining signal pins made high impedance. P2.00
+was held low 5.2 seconds, then high, followed by a normal MCU restart. GPIO
+readback confirms the control transition; actual supply voltage was not measured.
+No firmware, settings or factory data was written, and existing settings
+reference comparison passed.
+
+After that cycle, nRF Mesh runtime_start returned 0. A 50-second capture showed
+277/277 completed TX, no failures/drops/restarts at the last summary, and received
+Jetson Open/Close management frames. Jetson saw nRF Mesh MAC 50:37:cd:f3:5b:b6
+at about -11 dBm, but remained OPN_SNT. Exact-ELF-derived controller counters
+showed 551 received peering frames, zero malformed/security rejects and 551
+state errors, with no discoveries: valid Opens were rejected because no prior
+Beacon had allocated the sender's peer slot. An incoming-Open discovery fix is
+being tested; this result is not yet a successful peer link or forwarding test.
+
+The agreed persistent-mode design is primary_mode={none,STA,AP} plus an
+independent mesh_enabled flag, with NVS override > Factory defaults > compatible
+firmware fallback. Supported active combinations are STA, AP, Mesh and AP+Mesh;
+STA+Mesh is rejected and none+Mesh-off is a stopped state. Both values must be
+validated/persisted atomically. This is a design requirement, not a claim that
+the current diagnostic firmware already implements runtime mode persistence.
