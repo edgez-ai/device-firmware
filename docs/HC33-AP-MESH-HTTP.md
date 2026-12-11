@@ -1,5 +1,40 @@
 # HC33 STA through nRF AP and Mesh/BATMAN
 
+## Latest recheck — HC33 reboot: HTTP failed
+
+Only HC33 was rebooted; neither nRF nor Jetson was reset, reflashed or given
+a manual peer refresh. HC33 automatically reassociated to the expected nRF
+AP BSSID at approximately 4.656 seconds uptime, and all 40 connected Beacon
+samples again reported DTIM period 10. However, the initial ping received no
+replies and five DNS attempts returned error 202; no HTTP response followed.
+This supersedes any assumption that the earlier successful run establishes
+restart reliability. The historical successful HTTP capture remains valid.
+
+The Jetson capture showed its outgoing BATMAN OGMs but no incoming BATMAN
+frames from nRF during the bounded observation. Its last-seen nRF OGM was
+already about 32 seconds old before the HC33 reset and continued aging.
+A separate ping to nRF's own 10.84.91.182 also failed (0/4), while Jetson's
+own example.com request returned HTTP 200 and its 10.84.0.1 DNS service
+returned a successful A-record response. The failure is therefore not
+limited to HC33's AP reassociation or the gateway WAN/DNS service; its exact
+cause is not yet established.
+
+At the user's request, the live HaLow web UI at
+http://192.168.12.136:8088/#/halow was checked and refreshed. It showed one
+nRF peer (50:37:cd:f3:5b:b6), ESTAB, authorized/authenticated/associated,
+about -6 dBm, with fresh snapshots and increasing received frame counters.
+This is radio/management-state evidence, not proof of working BATMAN/IP
+forwarding. Jetson's own AP having zero stations is expected: HC33 attaches
+to the nRF AP in this scenario, not Jetson's AP.
+
+J-Link 607000398 was absent from USB enumeration; the user confirmed it is
+not connected and requested web checks instead. No internal nRF RAM/RTT
+inspection was possible, and no recovery action was performed that could
+hide the failure. Reboot UART logs and bounded gateway packet evidence are
+kept locally under artifacts/hc33-ap-relay-20261211/reboot-check and Jetson's
+hc33-reboot-evidence directory. The web UI alone cannot identify the internal
+nRF data-path fault. This recheck does not claim end-to-end recovery.
+
 ## Verified result — 2026-12-11
 
 **Passed:** HC33 fetched only `http://example.com/` through its nRF AP link,
