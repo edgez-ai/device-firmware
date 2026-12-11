@@ -145,7 +145,7 @@ int shared_mesh_run(void)
 #if defined(AP_MESH_BATMAN_HTTP) && AP_MESH_BATMAN_HTTP
     batman_http_init(&runtime,cfg.local_mac);
 #endif
-    LOG_WRN("DIAGNOSTIC open Mesh, no secure keys or forwarding; peer state requires actual MPM exchange");
+    LOG_WRN("DIAGNOSTIC open Mesh, no secure keys; HWMP forwarding disabled; peer state requires MPM exchange");
     LOG_INF("stage=window seconds=%u continuous=%u",(unsigned)AP_MESH_RUN_SECONDS,AP_MESH_RUN_SECONDS==0);
     int64_t end=AP_MESH_RUN_SECONDS ? k_uptime_get()+AP_MESH_RUN_SECONDS*1000LL : 0,next=0,summary=0;unsigned seq=0;
     while((!end || k_uptime_get()<end) && !atomic_get(&restarts)) {
@@ -194,7 +194,7 @@ int shared_mesh_run(void)
             static const uint8_t test_sta[6]={2,0,0x45,0xa4,0x5a,0x2c};
             struct mmwlan_ap_sta_status sta={0};int sta_rc=mmwlan_ap_get_sta_status(test_sta,&sta);
             LOG_INF("stage=IP up=%d carrier=%d dormant=%d STA_rc=%d state=%u",net_if_is_up(apif),net_if_is_carrier_ok(apif),net_if_is_dormant(apif),sta_rc,sta.state);
-            LOG_DBG("peering transitions=%u operation_failures=%u; forwarding unavailable",runtime.peering_manager.transitions,runtime.peering_manager.operation_failures);
+            LOG_DBG("peering transitions=%u operation_failures=%u",runtime.peering_manager.transitions,runtime.peering_manager.operation_failures);
             summary=now+10000;
         }
     }

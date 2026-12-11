@@ -1,5 +1,60 @@
 # HC33 STA through nRF AP and Mesh/BATMAN
 
+## Verified result — 2026-12-11
+
+**Passed:** HC33 fetched only `http://example.com/` through its nRF AP link,
+nRF's Ethernet bridge and BATMAN_IV/Mesh, then Jetson eth0 NAT. The client
+logged HTTP 200, 931 response bytes, and `Example Domain` present. Captured
+TCP payload independently confirms `GET / HTTP/1.1`, Host example.com,
+source 10.84.0.2 and the same complete 931-byte HTTP 200 response.
+No repeated-path request was sent.
+
+HC33's native STA MAC is 02:00:45:a4:5a:2c, and its associated AP BSSID was
+52:37:cd:f3:5b:b6 (nRF). All 40 received connected-AP Beacon samples had
+DTIM period 10, with count cycling independently. Jetson's only Mesh peer
+was nRF 50:37:cd:f3:5b:b6, ESTAB with zero reported TX failures; HC33 was
+not a direct Jetson Mesh peer. The BATMAN global translation table mapped
+client 02:00:45:a4:5a:2c through originator 50:37:cd:f3:5b:b6. The mesh0
+capture verifies both the outer nRF Ethernet source and inner HC33 source.
+The nRF-local HTTP thread is disabled in this relay profile.
+
+Initial HC33-to-gateway ping was **7/8**, so startup was not loss-free.
+A subsequent Jetson bat0-to-HC33 ping was **8/8**, no loss, RTT min/average/max
+30.705/34.764/41.645 ms. HTTP succeeded on its first attempt. nRF had one
+established Mesh peer, native AP client status 3, bridge data counters
+increasing, no radio restarts and no bridge input/output queue drops.
+One MPM Confirm TX failed during initial peering and its retry completed;
+the cumulative nRF TX-failure count stayed at one afterward.
+
+## Tested images and deployment
+
+| Component | Exact source / evidence |
+| --- | --- |
+| nRF AP/Mesh relay | `0fb8dab2be1e363ccc7e9bbbbd0407d93ef8da88` |
+| nRF CI | https://github.com/edgez-ai/device-firmware/actions/runs/48835659673 |
+| HC33 STA HTTP | `ce53e28ab6feddc1dd2babe0f482caf5a958683f` |
+| HC33 CI | https://github.com/edgez-ai/device-firmware/actions/runs/48836262518 |
+| Mesh core | `dc2bda79f5acab2cfaeb0dfb948a69c0c4bfdd64` |
+| Jetson gateway | Existing matched BATMAN 2020.4 / BATMAN_IV test service; see [gateway report](BATMAN-JETSON-HTTP.md) |
+
+Both images were built only in GitHub Actions, checksums/manifests verified,
+and written only to their application regions. nRF programmed bytes ended
+at 0x10c94c; every byte read back correctly. Its existing 40 KiB
+settings/factory reference matched before/after flashing and after the live
+test. HC33's 1,266,768-byte app at 0x10000 verified, as did the existing
+64 KiB system/NVS and 256 KiB data/factory references before and after the
+write. No full erase/recover or new device-data backup was performed.
+
+HC33 was held in its bootloader while nRF's new radio lifetime started, then
+booted into STA-only mode. A single normal refresh cleared Jetson's stale
+nRF peer after flashing; automatic recovery probes stayed off. This does
+not qualify unattended reboot recovery. The successful AP/Mesh relay and
+HC33 STA images are left running with the existing temporary Jetson gateway.
+A later source-only diagnostic string cleanup removes the obsolete
+“forwarding unavailable” message; it does not change these tested images.
+
+## Configuration and reproduction
+
 Requested path: HC33 native STA → nRF54 AP → transparent Ethernet bridge →
 nRF BATMAN_IV/Mesh → Jetson bat0 → eth0 NAT → example.com.
 
@@ -27,4 +82,9 @@ Packet capture must confirm HC33's source 10.84.0.2, DNS, HTTP Host and `/`
 request path through Jetson. AP association, Mesh peering or a host-local HTTP
 result alone does not pass this test.
 
-Status: building the separate paired test profiles; not yet deployed/tested.
+This is a bounded, single-client, open-Mesh functional test with static IP
+configuration. DHCP, secure data, full-MTU/throughput, multi-hop/failover and
+persistent gateway startup are not qualified here. The original profiles
+and known-good images remain available. Raw UART/RTT logs, small PCAPs and
+build artifacts remain local under ignored artifacts/hc33-ap-relay-20261211.
+The packet observer was stopped after evidence collection.
