@@ -1,5 +1,27 @@
 # HC33 STA through nRF AP and Mesh/BATMAN
 
+## First-fault RTT capture
+
+The original relay image already has RTT debug enabled for the Morse command,
+interface and Beacon paths. A fresh 35-second capture on `0fb8dab` showed AP
+enable, Mesh startup, a fresh Jetson peer and BATMAN gateway selection. Three
+BATMAN OGMs arrived before the failure. This is the same setup that previously
+passed a real HTTP request from HC33 after a manual Jetson peer refresh.
+
+At radio uptime 13.555 s, the MM8108 host driver reported a failed write to
+YAPS queue 2. In the pinned SDK this is the Beacon transmit queue, and
+`-32768` is the generic `MORSE_FAILED` result. At 14.000 s the driver logged
+the firmware assert `ab99326e11:384 (hart:2)`, then TX paused, commands timed
+out and Beacon generation failed. The write error was the first recorded
+transport failure in this boot. The firmware may already have faulted before
+the host logged the assertion, so this ordering does not establish a trigger.
+
+HC33's subsequent reboot scanned the configured AP channel three times
+without seeing the nRF AP and never reached association or HTTP. Only RTT
+capture and board resets were used. The existing settings/factory reference
+matched. Raw evidence is in `reboot-check/nrf-debug-first-fault.log` and
+`debug-http-retest/hc33-sta-http.log` under the local bench artifact folder.
+
 ## Relay and SPI comparison
 
 The earlier `54a63a2` image, which has BATMAN but lacks the HC33 Ethernet
