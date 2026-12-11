@@ -36,6 +36,9 @@ try:
   base=ports[port]
   for pin in items:saved[(port,pin)]=(rd(base+0x80+pin*4),(rd(base)>>pin)&1)
  if saved[(2,0)]!=(3,1):raise RuntimeError('Supply pin differs from verified board state; abort')
+ # Reset before cycling the external rail, then hold at the reset vector.
+ # Resetting again after rail-on can disturb its enable pin during boot.
+ j.reset(halt=True)
  old_spi=rd(spi+0x500)
  mutated=True
  wr(spi+4,1);time.sleep(.05);wr(spi+0x500,0)
@@ -47,6 +50,7 @@ try:
    if port==1 and pin in (4,5):wr(base+8,1<<pin);wr(base+0x80+pin*4,3)
    else:wr(base+0x80+pin*4,2)
  wr(ports[2]+8,1)
+ wr(ports[2]+0x80,3)
  if rd(ports[2])&1:raise RuntimeError('Supply enable did not go low')
  print('HaLow P2.00 supply enable LOW; SPI disabled and radio signals isolated',flush=True)
  time.sleep(5.2)
@@ -55,11 +59,15 @@ try:
  if not rd(ports[2])&1:raise RuntimeError('Supply enable did not go high')
  print('HaLow P2.00 supply enable HIGH after 5.2 seconds; physical rail voltage not measured',flush=True)
  time.sleep(.5)
- j.reset(halt=False);resumed=True
+ j.restart();resumed=True
  data=bytearray();end=time.monotonic()+args.capture_seconds
- while time.monotonic()<end:
-  data.extend(j.rtt_read(0,8192));time.sleep(.05)
- text=data.decode(errors='replace');args.log.parent.mkdir(parents=True,exist_ok=True);args.log.write_text(text)
+ args.log.parent.mkdir(parents=True,exist_ok=True)
+ with args.log.open('wb') as log:
+  while time.monotonic()<end:
+   chunk=bytes(j.rtt_read(0,8192));data.extend(chunk)
+   if chunk:log.write(chunk);log.flush()
+   time.sleep(.05)
+ text=data.decode(errors='replace')
  selected=[line for line in text.splitlines() if any(k in line.lower() for k in ('stage=', 'result=', 'assert','timed out','mesh config','firmware downloaded','raw firmware','peer='))]
  for line in selected[-55:]:print(line)
  if args.settings_reference:
@@ -69,8 +77,8 @@ finally:
   wr(ports[2]+4,1)
   for (port,pin),(cnf,value) in saved.items():
    base=ports[port];wr(base+(4 if value else 8),1<<pin);wr(base+0x80+4*pin,cnf)
-  if 'old_spi' in locals():wr(spi+0x500,old_spi)
-  j.reset(halt=False)
+  wr(spi+0x500,0)
+  j.restart()
  elif halted and not resumed:
   j.restart()
  j.close()

@@ -47,10 +47,11 @@ class RecoveryTests(unittest.TestCase):
  def test_power_on_failure_restores_pins_spi_and_reboots(self):
   p=Probe(fail=True)
   with self.assertRaisesRegex(RuntimeError,'Injected'):self.execute(p)
-  self.assertEqual(p.mem,p.before);self.assertEqual(p.resets,1)
+  expected=dict(p.before);expected[SPI+0x500]=0
+  self.assertEqual(p.mem,expected);self.assertEqual(p.resets,1);self.assertEqual(p.restarts,1)
  def test_normal_path_only_cycles_confirmed_supply(self):
   p=Probe();self.execute(p)
   self.assertIn((P2+8,1),p.writes);self.assertIn((P2+4,1),p.writes)
-  self.assertEqual(p.resets,1)
+  self.assertEqual(p.resets,1);self.assertEqual(p.restarts,1)
   self.assertTrue(all(P1<=a<P1+0x100 or P2<=a<P2+0x100 or a in (SPI+4,SPI+0x500) for a,_ in p.writes))
 if __name__=='__main__':unittest.main()

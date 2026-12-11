@@ -10,6 +10,12 @@
 #include "edgez_diagnostics.h"
 #include "edgez_mesh_beacon.h"
 LOG_MODULE_REGISTER(ap_mesh_test, LOG_LEVEL_DBG);
+#ifndef AP_MESH_CONTROL_SECONDS
+#define AP_MESH_CONTROL_SECONDS 15
+#endif
+#if AP_MESH_CONTROL_SECONDS < 0
+#error "AP_MESH_CONTROL_SECONDS must be nonnegative"
+#endif
 static void edgez_log(void *ctx, enum edgez_diagnostic_level level,
                       const char *component, const char *message)
 {
@@ -130,8 +136,8 @@ int main(void)
         k_sleep(K_SECONDS(25));
     }
 #elif defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
-    LOG_INF("AP control window: 15 seconds before shared Mesh runtime start");
-    k_sleep(K_SECONDS(15));
+    LOG_INF("AP control window: %d seconds before shared Mesh runtime start", AP_MESH_CONTROL_SECONDS);
+    k_sleep(K_SECONDS(AP_MESH_CONTROL_SECONDS));
     extern int shared_mesh_run(void);
     int result=shared_mesh_run();
     LOG_INF("Shared Mesh debug finished result=%d; AP remains configured",result);

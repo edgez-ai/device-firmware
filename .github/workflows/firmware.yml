@@ -121,15 +121,16 @@ jobs:
         with:
           path: ~/.platformio
           key: ez-dev54-mesh-probe-linux-${{ hashFiles('firmware/experiments/ap_mesh_us915/platformio.ini', 'firmware/scripts/pre_build_nrf54.py') }}
+          restore-keys: ez-dev54-mesh-probe-linux-
       - name: Build explicit live AP + Mesh debug firmware
         run: |
           export EDGEZ_HALOW_MESH_SOURCE_ROOT="$PWD/mesh-source"
           export EZ_DEV54_NINJA="$(command -v ninja)"
-          pio run -d firmware/experiments/ap_mesh_us915 -e ap-mesh-openwrt-live-dtim10-us915
+          pio run -d firmware/experiments/ap_mesh_us915 -e ap-mesh-openwrt-live-early-dtim10-us915
       - name: Package application and source identities
         run: |
           set -euo pipefail
-          build=artifacts/ap-mesh-us915/build/ap-mesh-openwrt-live-dtim10-us915
+          build=artifacts/ap-mesh-us915/build/ap-mesh-openwrt-live-early-dtim10-us915
           output=artifacts/nrf54-ap-mesh-probe
           mkdir -p "$output/licenses"
           cp "$build/firmware.hex" "$build/firmware.elf" "$output/"
