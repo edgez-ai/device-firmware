@@ -1,5 +1,24 @@
 # Jetson1 / HC33 gateway validation — 2026-12-11
 
+## SWD reseat follow-up: access still intermittent
+
+After the user reseated the debug cable, explicit J-Link 9.30a briefly read
+probe 607000398 / VTarget 3303 mV / CPUID 0x411fd210 with CPU not halted.
+The following RTT capture retrieved buffered messages, but the settings-region
+read failed again. Those mixed buffered records are not accepted as a fresh
+radio-fault trace or current firmware identity proof. Subsequent low-clock and
+4-MHz attach checks failed; no competing debugger process was found.
+The user was asked to restart only the J-Link USB connection, keeping both
+target boards powered, before another bounded read/identity check.
+
+The recovery helper now accepts optional `--jlink-dll` so diagnostics can select
+the library corresponding to the installed Commander rather than silently
+choosing an older installed library. Local help/syntax checks passed; a missing
+explicit library is rejected before any hardware connection. The option does
+not change default behavior or permit erase/unsecure/recover. No board flash,
+settings write or additional radio reset was performed after the cable reseat.
+Jetson remains in the previously recorded healthy AP-only fallback.
+
 ## After user-reported nRF and HC33 reboots: initial peering, then stale
 
 User confirmed rebooting both boards. HC33's fresh uptime (~71 s at the first

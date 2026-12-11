@@ -8,6 +8,7 @@ import argparse,time,pathlib,re,subprocess,shutil
 import pylink
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--serial',required=True,type=int,help='Confirmed nRF54L15 probe serial')
+parser.add_argument('--jlink-dll',type=pathlib.Path,help='Explicit J-Link library matching the installed Commander version')
 parser.add_argument('--elf',required=True,type=pathlib.Path,help='Exact running firmware ELF, for RTT address')
 parser.add_argument('--log',required=True,type=pathlib.Path,help='Local diagnostic log (not a device backup)')
 parser.add_argument('--capture-seconds',type=int,default=50)
@@ -15,6 +16,7 @@ parser.add_argument('--settings-reference',type=pathlib.Path,help='Optional exis
 parser.add_argument('--nm',default=shutil.which('arm-none-eabi-nm') or str(pathlib.Path.home()/'.platformio/packages/toolchain-gccarmnoneeabi/bin/arm-none-eabi-nm'))
 args=parser.parse_args()
 if args.serial<=0 or not 1<=args.capture_seconds<=60:parser.error('Invalid probe serial or capture duration')
+if args.jlink_dll and not args.jlink_dll.is_file():parser.error('J-Link library does not exist')
 if args.settings_reference and (not args.settings_reference.is_file() or args.settings_reference.stat().st_size != 0xa000):
  parser.error('Settings reference must be an existing 40960-byte file')
 elf=args.elf.resolve()
@@ -23,7 +25,8 @@ if header[:6]!=b'\x7fELF\x01\x01' or int.from_bytes(header[18:20],'little')!=40:
 nm=subprocess.check_output([args.nm,'-n',str(elf)],text=True)
 rtt=int(re.search(r'^([0-9a-f]+) [BbDd] _SEGGER_RTT$',nm,re.M)[1],16)
 ports={1:0x500d8200,2:0x50050400};pins={1:[4,5,6,7,10],2:[0,1,2,4]};spi=0x5004a000
-j=pylink.JLink();j.open(serial_no=args.serial);j.set_tif(pylink.enums.JLinkInterfaces.SWD);j.connect('NRF54L15_M33',speed=1000)
+library=pylink.library.Library(dllpath=str(args.jlink_dll)) if args.jlink_dll else None
+j=pylink.JLink(lib=library);j.open(serial_no=args.serial);j.set_tif(pylink.enums.JLinkInterfaces.SWD);j.connect('NRF54L15_M33',speed=1000)
 saved={};resumed=False;halted=False;mutated=False
 rd=lambda a:j.memory_read32(a,1)[0]
 wr=lambda a,v:j.memory_write32(a,[v])
