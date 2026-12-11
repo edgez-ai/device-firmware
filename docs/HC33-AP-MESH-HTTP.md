@@ -1,5 +1,30 @@
 # HC33 STA through nRF AP and Mesh/BATMAN
 
+## Instrumented relay and peer recovery
+
+Relay build `d75424c` records the CMD53 write phase, HAL return code, response
+data and YAPS queue on write failure. On a chip STOP interrupt it prints the
+last four Beacon transport submissions. The length includes the transport
+delimiter. A successful write records host submission only. The firmware
+was built in [Actions 48880643447](https://github.com/edgez-ai/device-firmware/actions/runs/48880643447),
+verified against its manifest and programmed with full application readback
+and a matching settings/factory reference. SPI remained at 32 MHz.
+
+On the first boot HC33 received HTTP 200 (931 bytes) through the relay. The
+RTT reader briefly disconnected and resumed passively. On the second nRF
+startup HC33 again received 40 DTIM10 Beacons but its gateway pings and DNS
+attempts failed. nRF repeatedly reported zero established Mesh peers. Jetson
+reported ESTAB for nRF while its last BATMAN originator packet was already
+68.828 seconds old. Clearing only that peer with the supplicant's
+`mesh_peer_remove` command produced a fresh nRF peer and gateway selection.
+Jetson then reported a 0.940-second originator age. Repeating the HC33 reboot
+and HTTP probe returned 200 and 931 bytes on the first attempt.
+
+This isolates a stale Jetson peer session in the second run. Neither capture
+recorded the MM8108 STOP/assert seen in earlier boots. The diagnostic image
+was left on the working relay for the next occurrence. Raw captures are in
+the ignored `artifacts/hc33-ap-relay-20261211/radio-trace-d75424c` directory.
+
 ## First-fault RTT capture
 
 The original relay image already has RTT debug enabled for the Morse command,
