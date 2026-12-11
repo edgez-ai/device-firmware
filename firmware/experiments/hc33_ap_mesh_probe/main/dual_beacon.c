@@ -48,6 +48,7 @@ void app_main(void)
     frames=xQueueCreate(32,sizeof(struct raw_frame));if(!frames) {ESP_LOGE(tag,"RX queue allocation failed");return;}
     int rc=mmhalow_init(NULL);ESP_LOGI(tag,"Native init rc=%d",rc);if(rc)return;
     rc=mmwlan_hc33_monitor_start();ESP_LOGI(tag,"MONITOR start rc=%d firmware=%d vif=%d",rc,mmwlan_hc33_monitor_detail(0),mmwlan_hc33_monitor_detail(1));if(rc) {ESP_LOGE(tag,"Raw monitor unavailable; no negative Beacon conclusion is valid");return;}
+    unsigned mpm[2][3]={{0}};
     unsigned total=0,bad=0,other_freq=0,malformed=0,ap=0,mesh=0,unknown=0,legacy=0,s1g=0,tim10=0;
     uint32_t start=xTaskGetTickCount()*portTICK_PERIOD_MS,next=0;
     while((uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS-start)<180000) {
@@ -56,6 +57,18 @@ void app_main(void)
             total++;
             if(f.bad) {bad++;continue;}
             if(f.freq!=9145 || f.bw!=1) {other_freq++;continue;}
+            /* Passive evidence before infrastructure/Beacon filtering. Only
+             * the two explicit bench senders' unprotected MPM headers/IEs. */
+            static const uint8_t senders[2][6]={{0x50,0x37,0xcd,0xf3,0x5b,0xb6},{0x0e,0xbf,0x74,0,0x22,0xe1}};
+            if(f.size==f.original && f.size>=26 && f.bytes[0]==0xd0 &&
+               !(f.bytes[1]&0x40) && f.bytes[24]==15 && f.bytes[25]>=1 && f.bytes[25]<=3) {
+                for(unsigned who=0;who<2;who++) if(!memcmp(f.bytes+10,senders[who],6)) {
+                    unsigned action=f.bytes[25], count=++mpm[who][action-1];
+                    if(count<=3) ESP_LOGI(tag,"MPM sender=%s action=%u seq=%u len=%u rssi=%d",
+                        who?"JETSON":"NRF",action,(unsigned)((f.bytes[22]|f.bytes[23]<<8)>>4),f.size,f.rssi);
+                    if(count==1) {struct hc33_beacon header={0};evidence(&f,&header,who?"MPM_JETSON":"MPM_NRF");}
+                }
+            }
             struct hc33_beacon b;int parsed=hc33_parse_beacon(f.bytes,f.size,&b);
             if(parsed<0 || f.size!=f.original) {
                 malformed++;
@@ -84,6 +97,7 @@ void app_main(void)
         uint32_t now=xTaskGetTickCount()*portTICK_PERIOD_MS;
         if(now>=next) {
             ESP_LOGI(tag,"COUNTS raw=%u AP=%u MESH=%u other=%u legacy=%u s1g=%u tim10=%u",total,ap,mesh,unknown,legacy,s1g,tim10);
+            ESP_LOGI(tag,"MPM_COUNTS NRF=%u/%u/%u JETSON=%u/%u/%u",mpm[0][0],mpm[0][1],mpm[0][2],mpm[1][0],mpm[1][1],mpm[1][2]);
             ESP_LOGI(tag,"ERRORS crc=%u malformed=%u wrong_channel=%u queue_drop=%u",bad,malformed,other_freq,atomic_load(&drops));next=now+10000;
         }
     }
