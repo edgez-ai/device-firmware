@@ -1,5 +1,97 @@
 # Jetson1 / HC33 gateway validation — 2026-12-11
 
+## Three-node interop milestone: paired S1G fix
+
+Both MCU application images come from device-firmware 146aa76c1164632db68ee78620b5aa0145fd16d5,
+Mesh core dc2bda79f5acab2cfaeb0dfb948a69c0c4bfdd64:
+[nRF Actions](https://github.com/edgez-ai/device-firmware/actions/runs/48761679850),
+[HC33 Actions](https://github.com/edgez-ai/device-firmware/actions/runs/48761684605).
+The four Mesh runtime/controller/MPM/operations tests passed with ASan/UBSan;
+both firmware builds succeeded. Artifact identities, SHA256 and application
+ranges were checked before normal application-only programming/hash verification.
+No bootloader, partition table, settings or factory region was programmed.
+
+Fresh two-sided evidence after the S1G capability fix:
+
+| Link | Evidence |
+| --- | --- |
+| nRF54–Jetson | Jetson received Confirm and MESH-PEER-CONNECTED; station plink ESTAB; nRF authorized the matching peer |
+| HC33–nRF54 | HC33 received Open/Confirm from 50:37:cd:f3:5b:b6 and authorized it; nRF authorized 02:00:45:a4:5a:2c |
+| HC33–Jetson | HC33 received fresh Open/Confirm from 0e:bf:74:00:22:e1 and authorized it; Jetson station plink ESTAB |
+
+HC33's post-gateway-restart capture reported candidates=2, allocated=2,
+established=2, transitions=17, operation_failures=0. Jetson simultaneously
+reported ESTAB for both MCU MACs. nRF separately reported two established
+neighbors. The native HaLow status API also exposed the real station entries. A later
+Jetson check still showed both fresh links ESTAB at 78 seconds. nRF's final
+sample retained two established neighbors, TX queued/completed=4387/4387,
+failed=0, queue_drop=0 and radio_restarts=0; AP remained enabled. HC33's last
+captured sample had TX completed=997, failed/restarts/queue_drop=0.
+The gateway retains the native viewer/no-WASM image and AP ENABLED/DTIM10.
+HC33 now runs the continuous Mesh peer, not the native STA or raw observer.
+
+**Recovery limitation:** a deliberate HC33 reset restored its nRF link but did
+not automatically restore its Jetson link during the bounded observation.
+Jetson retained an old ESTAB entry while HC33 had only one neighbor. Manual
+peer-remove closed it; peer-add is unavailable for this auto-peer network.
+Supplicant RECONFIGURE left mesh0 managed/disconnected; a network reselect
+and MESH_GROUP_ADD did not restore it (scan blocked in Mesh). The normal gateway
+container restart recreated both AP/Mesh interfaces and produced fresh,
+successful handshakes with both MCUs. This briefly interrupted the gateway AP;
+its final ENABLED/DTIM10 state was rechecked. Automatic asymmetric-reboot
+recovery and supplicant reload are therefore not passed by this milestone.
+
+Existing-reference comparisons in memory confirmed nRF 0x15c000–0x165fff,
+HC33 0x000000–0x00ffff and HC33 0x7c0000–0x7fffff unchanged. No new device-data
+backup was created. Captures/firmware remain local and ignored by Git.
+This is an open-Mesh peering bench: no secure Mesh, payload forwarding, IP
+route, batman-adv integration or long-duration stability pass is claimed.
+The received DTIM10 samples below precede the final S1G peering patch; the final
+AP configuration checks must not be presented as a fresh STA association/air test.
+
+## Current follow-up (supersedes historical viewer and recovery state below)
+
+LuCI has been removed. Jetson uses the native Wakaama HaLow tab on port 8088;
+WASM is disabled in the deployed runtime. See wakaama-server
+`docs/HALOW-STATUS.md` for the deployment. Historical LuCI URLs below describe
+an earlier test, not the current service.
+
+A user-confirmed full-board cold cycle restored nRF54 radio operation. With
+Mesh core e46c354, the previously rejected unknown Open creates a candidate and
+exchanges Open/Confirm. Jetson still cycles OPN_RCVD/HOLDING, so local MCU
+`established=1` is insufficient to pass interoperability. The repeated-Open
+Confirm path also demoted an authorized driver peer; Mesh commit 1a4a2c3 fixes
+that, with an Actions-tested regression.
+
+Device e1ef5b2, Mesh 1a4a2c3, uses a separate early-start diagnostic profile
+(control window 0 seconds after the common AP startup wait). The AP-only
+profile remains the default. Application-only programming and verification
+passed; a subsequent GPIO rail-control restart gave runtime_start=0 and action
+1/2 TX completions with flags=0 and one attempt. Settings/factory comparison
+against the existing reference passed. No new device-data backup was created.
+This does not prove that the earlier closed-firmware assert is permanently
+fixed, nor that the GPIO enable latch measures physical rail voltage.
+
+HC33 passive capture (device 55ba159, Actions 48760426727) independently saw
+nRF Open and Confirm on US 914.5 MHz/1 MHz. At its last 41-second snapshot:
+NRF Open/Confirm/Close=25/74/0; Jetson=74/23/49. AP S1G Beacons=392, all
+392 with received TIM period 10; Mesh Beacons=763; CRC/parser/channel/queue
+errors=0. Redacted management samples show nRF Confirm length 61 without
+S1G Capabilities, versus Jetson Confirm length 86 with that IE. Raw logs remain
+local under artifacts/jetson-mesh-20261211.
+
+The exact deployed official driver is MorseMicro/morse_driver
+4ce0a0272f8ac8e2fa58eea8ff08116e493399de (mm8108-2.1.0):
+`mac.c:morse_mac_capabilities_validate`, lines 1602–1606, rejects Mesh Confirm
+without S1G Capabilities before delivery to the supplicant. Open has no matching
+mandatory-capability check, explaining Open-only user-space RX despite actual
+Confirm transmission. This is a source-supported interop gap, distinct from
+radio startup assertions. Mesh dc2bda7 adds the existing conservative S1G
+full-node capability IE to open Open/Confirm; secure material is unchanged.
+Paired nRF54/HC33 Actions builds pin that same source for the three-node test.
+Their hardware results must be recorded separately; frame presence alone is
+not a successful peer link, IP path or Batman forwarding result.
+
 ## Deployed gateway and viewer
 
 Jetson1 (L4T 35.5.0 / 5.10.192-tegra, MM8108 USB) runs the GitHub Actions
