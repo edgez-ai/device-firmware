@@ -145,3 +145,11 @@ Native Actions regression tests cover Open-before-Beacon discovery, duplicate
 Open reuse, wrong recipient/channel/profile, truncated/duplicate IEs, protected
 Open and secure-mode rejection. Firmware is built against the exact Mesh source
 commit supplied to the workflow; both source identities are in its artifact.
+
+The tested rail-cycle procedure is retained as
+`firmware/scripts/halow_power_cycle_jlink.py` (requires pylink-square and the
+exact running ELF). It is specific to the EdgeZ nRF54L15/FGH200M wiring above.
+Pass a confirmed `--serial`, `--elf` and local `--log`; an optional
+`--settings-reference` compares an existing reference in memory. Guard and
+failure-recovery tests simulate MMIO without connecting hardware. This utility
+is not an erase/recover tool and does not create device-data backups.
