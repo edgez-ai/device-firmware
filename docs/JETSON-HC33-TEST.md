@@ -1,5 +1,48 @@
 # Jetson1 / HC33 gateway validation — 2026-12-11
 
+## Current working baseline: AP + Mesh enabled, recovery probes disabled
+
+Per user request, restored normal AP+Mesh operation and tested it separately
+from reboot recovery. Current Jetson environment is
+`HALOW_MESH_ENABLED=1`, `HALOW_MESH_OPEN_PROBE=0`; open Mesh ID
+`EZ-MESH-TEST`, US 914.5 MHz / 1 MHz. Existing b546336 image, AP credentials,
+installed host drivers and MCU applications are unchanged. Gateway start:
+`2026-12-11T13:15:41.963598559Z`. No agent-initiated MCU reset, radio rail
+cycle, firmware flash or reboot-recovery test was performed in this phase.
+
+nRF established first. HC33's USB port was initially absent, then reappeared;
+Jetson observed a fresh HC33 session and passive UART confirmed HC33's own
+two-neighbor state. All three nodes subsequently reported the expected Mesh
+peers. Jetson AP remained ENABLED / DTIM10 in all recorded gateway samples.
+Its Mesh DTIM remains 1, as required by the pinned Morse supplicant.
+
+| Observation | Result |
+| --- | --- |
+| Jetson initial 178-second capture | 59 AP ENABLED / DTIM10 samples; nRF ESTAB throughout; HC33 joined during this window |
+| Jetson later 147-second three-node capture | Both peers ESTAB in all 49 samples; one unchanged container start |
+| Jetson RX packets during later capture | nRF 5692 -> 8190; HC33 2514 -> 4936; TX failed remained zero for both |
+| HC33 passive summaries, 200-second span | Two established neighbors and unchanged transition count 10; operation failures / TX failures / radio restarts / queue drops all zero |
+| HC33 received Jetson Mesh Beacons | 489 -> 2442 |
+| HC33 received nRF AP/TIM10 Beacons | 487 -> 2311; matching AP and TIM10 counts in every summary |
+| nRF follow-up RTT capture | Two allocated/established neighbors; AP enabled; failed TX / drops / radio restarts zero; no firmware assert observed |
+| nRF settings/factory | Existing 40-KiB reference matched in RAM before and after the observation |
+
+Later direct Jetson station readback still showed both ESTAB, with connected
+times nRF 511 s / HC33 344 s, received packets 8970 / 5668 and zero failed TX.
+This accepts the bounded normal peering/Beacon-flow baseline; it does not
+establish payload forwarding, SAE interoperability, long-duration stability or
+reboot recovery. With session probes intentionally disabled, `peer_health`
+reports unverified and `session_checks=false`; that is not a missing-peer error.
+This run does not isolate the cause of the earlier recovery failures.
+
+Leave the working AP+Mesh baseline enabled. Do not automatically switch back
+to AP-only or turn on recovery probes when checking this baseline. Reboot
+recovery remains a separate unresolved experiment. Local evidence:
+`jetson-baseline-reenabled.jsonl`, `jetson-baseline-three-node.jsonl`,
+`hc33-baseline-mesh-reenabled.log`, `nrf-baseline-reenabled-120s.log`,
+`nrf-baseline-three-node-followup.log`. Raw logs/build artifacts/device-data
+backups are not committed; no new device-data backup was created.
+
 ## SWD reseat follow-up: access still intermittent
 
 After the user reseated the debug cable, explicit J-Link 9.30a briefly read
