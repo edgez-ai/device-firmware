@@ -138,3 +138,10 @@ firmware fallback. Supported active combinations are STA, AP, Mesh and AP+Mesh;
 STA+Mesh is rejected and none+Mesh-off is a stopped state. Both values must be
 validated/persisted atomically. This is a design requirement, not a claim that
 the current diagnostic firmware already implements runtime mode persistence.
+
+The source fix also adds the matching open Mesh Configuration element to
+outgoing Open/Confirm frames; the old open runtime emitted only Mesh ID/MPM.
+Native Actions regression tests cover Open-before-Beacon discovery, duplicate
+Open reuse, wrong recipient/channel/profile, truncated/duplicate IEs, protected
+Open and secure-mode rejection. Firmware is built against the exact Mesh source
+commit supplied to the workflow; both source identities are in its artifact.
