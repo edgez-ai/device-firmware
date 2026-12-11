@@ -9,7 +9,7 @@ on:
       mesh_source_ref:
         description: Exact private Mesh source commit for the diagnostic image
         type: string
-        default: e46c354de6e590b6e32090e6b94a7a42bf88ac09
+        default: 1a4a2c316dabdacfc6f6091a576a6dc94dc120e3
   push:
     branches: [main, 'codex/provisioning-motion-sleep']
   pull_request:
@@ -110,8 +110,8 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined \
             -DEDGEZ_RF_API_ROOT="$PWD/firmware/platforms/mm-iot-zephyr/submodules/edgez-rf-api" \
             -DEDGEZ_RF_MORSEMICRO_ROOT="$PWD/firmware/platforms/mm-iot-zephyr/submodules/edgez-rf-morsemicro"
-          cmake --build /tmp/mesh-tests --target edgez_umac_mesh_runtime_test edgez_umac_mesh_controller_test edgez_mesh_mpm_test --parallel 4
-          ctest --test-dir /tmp/mesh-tests -R '^(edgez_umac_mesh_runtime_test|edgez_umac_mesh_controller_test|edgez_mesh_mpm_test)$' --output-on-failure
+          cmake --build /tmp/mesh-tests --target edgez_umac_mesh_runtime_test edgez_umac_mesh_controller_test edgez_mesh_mpm_test edgez_umac_mesh_ops_test --parallel 4
+          ctest --test-dir /tmp/mesh-tests -R '^(edgez_umac_mesh_runtime_test|edgez_umac_mesh_controller_test|edgez_mesh_mpm_test|edgez_umac_mesh_ops_test)$' --output-on-failure
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
