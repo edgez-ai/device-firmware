@@ -48,3 +48,12 @@ HTTP profile bounds native data packet pools to 12 RX/12 TX (command pools stay
 separate), reserves two management TX blocks, uses 48 Zephyr RX/TX buffers and
 a four-frame output queue. Full-size frame/MTU support remains intact. These
 limits apply only to this low-throughput bench; baseline pools stay 32/32.
+
+Initial live test: application readback and preserved settings passed. Jetson
+loaded BATMAN 2020.4, IV only. After flashing, nRF initially held only HC33;
+Jetson retained an old ESTAB record for nRF. One normal `mesh_peer_remove`
+refreshed that peer without restarting either device or enabling recovery
+probes. Both sides then peered; nRF received Linux OGMs. Linux still saw no
+incoming BATMAN frames. The test TX adapter was using Ethernet DA as Mesh A3
+on replicated group frames; use the receiving Mesh STA as A3 and preserve
+Ethernet DA/SA in AE=2. This changes only the new Internet bench adapter.

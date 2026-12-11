@@ -72,7 +72,10 @@ static int radio_ethernet(const uint8_t destination[6],const uint8_t *eth,size_t
         .mesh_control={.address_extension=EDGEZ_MESH_AE_ADDR5_ADDR6,
                        .ttl=31,.sequence_number=mesh_sequence++}};
     memcpy(h.receiver,destination,6);memcpy(h.transmitter,mac,6);
-    memcpy(h.destination,eth,6);memcpy(h.source,mac,6);
+    /* A3 is the receiving Mesh STA, not the proxied Ethernet DA.
+     * A multicast A3 with a unicast RA is not locally delivered by mac80211.
+     * AE=2 below retains the original Ethernet DA/SA for BATMAN. */
+    memcpy(h.destination,destination,6);memcpy(h.source,mac,6);
     memcpy(h.mesh_control.address5,eth,6);memcpy(h.mesh_control.address6,eth+6,6);
     size_t len=0;
     int rc=edgez_mesh_data_frame_encode(raw,sizeof(raw),&h,eth,n,&len);
@@ -190,8 +193,9 @@ void batman_http_tick(void)
     }
     static uint32_t last;
     if(now-last>=10000) {
-        LOG_INF("BATMAN ogm_rx=%u data_rx=%u tx=%u tx_error=%u IP_rx=%u input_drop=%u output_drop=%d ready=%d",
-                ogm_rx,data_rx,tx_ok,tx_error,input_ok,input_drop,(int)atomic_get(&output_drop),(int)atomic_get(&ip_ready));
+        LOG_INF("BATMAN ogm_rx=%u data_rx=%u tx=%u tx_error=%u",ogm_rx,data_rx,tx_ok,tx_error);
+        LOG_INF("BATMAN IP_rx=%u input_drop=%u output_drop=%d ready=%d",
+                input_ok,input_drop,(int)atomic_get(&output_drop),(int)atomic_get(&ip_ready));
         last=now;
     }
 }
