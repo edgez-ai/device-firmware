@@ -25,3 +25,5 @@ os.environ["AP_MESH_PREALLOCATE"] = env.GetProjectOption("custom_mesh_preallocat
 os.environ["AP_MESH_FW_CONFIG"] = env.GetProjectOption("custom_mesh_fw_config", "0")
 
 os.environ["AP_MESH_BATMAN_HTTP"] = env.GetProjectOption("custom_batman_http", "0")
+
+os.environ["AP_MESH_AP_RELAY"] = env.GetProjectOption("custom_ap_relay", "0")

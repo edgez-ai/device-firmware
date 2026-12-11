@@ -35,3 +35,8 @@ endif()
 if(HC33_STA_UART)
  target_compile_definitions(${COMPONENT_LIB} PRIVATE HC33_STA_UART=1)
 endif()
+
+if(HC33_STA_HTTP)
+ target_sources(${COMPONENT_LIB} PRIVATE http_probe.c)
+ target_compile_definitions(${COMPONENT_LIB} PRIVATE HC33_STA_HTTP=1)
+endif()

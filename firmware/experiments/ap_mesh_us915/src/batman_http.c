@@ -21,11 +21,14 @@
 #include "edgez_mesh_msdu.h"
 #include "edgez_umac_mesh_runtime.h"
 #include "batman_http.h"
+#if AP_MESH_AP_RELAY
+#include <zephyr/net/ethernet_bridge.h>
+#endif
 LOG_MODULE_REGISTER(batman_http, LOG_LEVEL_INF);
 static edgez_batadv_lite_t bat;
 static edgez_batadv_rx_result_t result;
 static struct edgez_umac_mesh_runtime *mesh;
-static struct net_if *iface;
+static struct net_if *iface, *ip_iface;
 static uint8_t mac[6], outer[1600], raw[1664], packet[1536];
 static uint16_t sequence;
 static uint32_t mesh_sequence, token=0x200000;
@@ -60,7 +63,17 @@ static void eth_init(struct net_if *i)
     ethernet_init(i);
     net_if_carrier_off(i);
 }
-static const struct ethernet_api api={.iface_api.init=eth_init,.send=eth_send};
+#if AP_MESH_AP_RELAY
+static enum ethernet_hw_caps relay_caps(const struct device *dev)
+{ ARG_UNUSED(dev);return ETHERNET_PROMISC_MODE; }
+static int relay_config(const struct device *dev,enum ethernet_config_type type,const struct ethernet_config *c)
+{ ARG_UNUSED(dev);ARG_UNUSED(c);return type==ETHERNET_CONFIG_TYPE_PROMISC_MODE ? 0 : -ENOTSUP; }
+#endif
+static const struct ethernet_api api={.iface_api.init=eth_init,.send=eth_send,
+#if AP_MESH_AP_RELAY
+    .get_capabilities=relay_caps,.set_config=relay_config,
+#endif
+};
 ETH_NET_DEVICE_INIT(mesh_bat,"mesh_bat",NULL,NULL,NULL,NULL,
                    CONFIG_ETH_INIT_PRIORITY,&api,1400);
 
@@ -112,10 +125,25 @@ static void input(const uint8_t *eth,size_t n)
     if(net_recv_data(iface,p)<0) {net_pkt_unref(p);input_drop++;}
     else input_ok++;
 }
+#if AP_MESH_AP_RELAY
+static void find_bridge(struct eth_bridge_iface_context *ctx,void *arg)
+{ *(struct net_if **)arg=ctx->iface; }
+#endif
 void batman_http_init(struct edgez_umac_mesh_runtime *r,const uint8_t self[6])
 {
     mesh=r;memcpy(mac,self,6);
     net_if_set_link_addr(iface,mac,6,NET_LINK_ETHERNET);
+    ip_iface=iface;
+#if AP_MESH_AP_RELAY
+    extern struct net_if *shared_ap_iface(void);
+    net_eth_bridge_foreach(find_bridge,&ip_iface);
+    if(ip_iface==iface || !ip_iface) {LOG_ERR("Bridge interface missing");mesh=NULL;return;}
+    net_if_set_link_addr(ip_iface,mac,6,NET_LINK_ETHERNET);
+    int a=eth_bridge_iface_add(ip_iface,shared_ap_iface());
+    int b=a ? -ECANCELED : eth_bridge_iface_add(ip_iface,iface);
+    LOG_INF("AP relay bridge AP_add=%d BATMAN_add=%d bridge_if=%d",a,b,net_if_get_by_iface(ip_iface));
+    if(a||b) {mesh=NULL;return;}
+#endif
     edgez_batadv_lite_init(&bat,mac,1,1000,k_uptime_get_32());
     edgez_batadv_lite_set_connected(&bat,true,k_uptime_get_32());
     LOG_INF("bench BATMAN_IV compat=15 MTU=1400 gateway=10.84.0.1/16; no NVS writes");
@@ -154,6 +182,7 @@ int batman_http_receive(const struct edgez_mesh_rx_data *f)
 }
 void batman_http_tick(void)
 {
+    if(!mesh)return;
     uint32_t now=k_uptime_get_32();uint8_t ogm[EDGEZ_BATADV_OGM_LEN];
     if(edgez_batadv_lite_build_periodic_ogm(&bat,now,ogm))bat_send(NULL,ogm,sizeof(ogm));
     edgez_batadv_lite_expire(&bat,now);
@@ -167,11 +196,12 @@ void batman_http_tick(void)
         struct net_in_addr mask,gw;
         net_addr_pton(AF_INET,address,&local_ip);
         net_addr_pton(AF_INET,"255.255.0.0",&mask);net_addr_pton(AF_INET,"10.84.0.1",&gw);
-        if(!net_if_ipv4_addr_add(iface,&local_ip,NET_ADDR_MANUAL,0))return;
-        net_if_ipv4_set_netmask_by_addr(iface,&local_ip,&mask);net_if_ipv4_set_gw(iface,&gw);
+        if(!net_if_ipv4_addr_add(ip_iface,&local_ip,NET_ADDR_MANUAL,0))return;
+        net_if_ipv4_set_netmask_by_addr(ip_iface,&local_ip,&mask);net_if_ipv4_set_gw(ip_iface,&gw);
         const char *servers[]={"10.84.0.1",NULL};
         int rc=dns_resolve_reconfigure(dns_resolve_get_default(),servers,NULL,DNS_SOURCE_MANUAL);
-        net_if_set_default(iface);net_if_carrier_on(iface);int up=net_if_up(iface);
+        net_if_set_default(ip_iface);net_if_carrier_on(iface);(void)net_if_up(iface);
+        net_if_carrier_on(ip_iface);int up=net_if_up(ip_iface);
         LOG_INF("gateway advertised %02x:%02x:%02x:%02x:%02x:%02x IP=%s/16 DNS_rc=%d iface_up=%d",
                 gateway[0],gateway[1],gateway[2],gateway[3],gateway[4],gateway[5],address,rc,up);
         if(!rc && (up==0 || up==-EALREADY))atomic_set(&ip_ready,1);
@@ -199,6 +229,7 @@ void batman_http_tick(void)
         last=now;
     }
 }
+#if !AP_MESH_AP_RELAY
 static void http_thread(void *a,void *b,void *c)
 {
     ARG_UNUSED(a);ARG_UNUSED(b);ARG_UNUSED(c);
@@ -237,4 +268,5 @@ static void http_thread(void *a,void *b,void *c)
     LOG_ERR("HTTP bounded test exhausted; inspect BATMAN/ARP/DNS counters");
 }
 K_THREAD_DEFINE(http_test,4096,http_thread,NULL,NULL,NULL,8,0,5000);
+#endif
 #endif

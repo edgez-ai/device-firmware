@@ -6,6 +6,10 @@ on:
         description: Build the explicit nRF54 AP + Mesh debug bench only
         type: boolean
         default: false
+      ap_relay:
+        description: Bridge nRF AP clients through Mesh/BATMAN (requires batman_http)
+        type: boolean
+        default: false
       batman_http:
         description: Add the isolated BATMAN_IV example.com HTTP test to mesh_probe
         type: boolean
@@ -46,8 +50,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      PROBE_ENV: ${{ inputs.batman_http && 'ap-mesh-batman-http-dtim10-us915' || 'ap-mesh-openwrt-live-early-dtim10-us915' }}
-      PROBE_ARTIFACT: ${{ inputs.batman_http && 'nrf54-ap-mesh-batman-http' || 'nrf54-ap-mesh-probe' }}
+      PROBE_ENV: ${{ inputs.ap_relay && 'ap-mesh-batman-aprelay-dtim10-us915' || inputs.batman_http && 'ap-mesh-batman-http-dtim10-us915' || 'ap-mesh-openwrt-live-early-dtim10-us915' }}
+      PROBE_ARTIFACT: ${{ inputs.ap_relay && 'nrf54-ap-mesh-aprelay' || inputs.batman_http && 'nrf54-ap-mesh-batman-http' || 'nrf54-ap-mesh-probe' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,8 +99,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      PROBE_ENV: ${{ inputs.batman_http && 'ap-mesh-batman-http-dtim10-us915' || 'ap-mesh-openwrt-live-early-dtim10-us915' }}
-      PROBE_ARTIFACT: ${{ inputs.batman_http && 'nrf54-ap-mesh-batman-http' || 'nrf54-ap-mesh-probe' }}
+      PROBE_ENV: ${{ inputs.ap_relay && 'ap-mesh-batman-aprelay-dtim10-us915' || inputs.batman_http && 'ap-mesh-batman-http-dtim10-us915' || 'ap-mesh-openwrt-live-early-dtim10-us915' }}
+      PROBE_ARTIFACT: ${{ inputs.ap_relay && 'nrf54-ap-mesh-aprelay' || inputs.batman_http && 'nrf54-ap-mesh-batman-http' || 'nrf54-ap-mesh-probe' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,7 +109,9 @@ jobs:
       - name: Validate source reference
         env:
           MESH_SOURCE_REF: ${{ inputs.mesh_source_ref }}
-        run: '[[ "$MESH_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]'
+        run: |
+          [[ "$MESH_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ '${{ inputs.ap_relay }}' != true || '${{ inputs.batman_http }}' == true ]]
       - uses: actions/checkout@v4
         with:
           repository: edgez-ai/edgez-halow-mesh
@@ -145,7 +151,10 @@ jobs:
           mkdir -p "$output/licenses"
           cp "$build/firmware.hex" "$build/firmware.elf" "$output/"
           cp "$build/zephyr/.config" "$output/zephyr.config"
-          if [[ "$PROBE_ARTIFACT" == nrf54-ap-mesh-batman-http ]]; then
+          if [[ "$PROBE_ARTIFACT" == nrf54-ap-mesh-aprelay ]]; then
+            grep -qx 'CONFIG_NET_IF_MAX_IPV4_COUNT=4' "$output/zephyr.config"
+            grep -qx 'CONFIG_NET_ETHERNET_BRIDGE=y' "$output/zephyr.config"
+          elif [[ "$PROBE_ARTIFACT" == nrf54-ap-mesh-batman-http ]]; then
             grep -qx 'CONFIG_NET_IF_MAX_IPV4_COUNT=3' "$output/zephyr.config"
             grep -qx 'CONFIG_NET_TCP=y' "$output/zephyr.config"
           fi

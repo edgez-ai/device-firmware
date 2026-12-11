@@ -63,7 +63,11 @@ static void ping_ap(esp_netif_t *netif)
     ESP_LOGI("hc33_probe","DHCP PASS");
     cfg.target_addr.type=IPADDR_TYPE_V4;cfg.target_addr.u_addr.ip4.addr=info.gw.addr;
 #else
+#if HC33_STA_HTTP
+    IP_ADDR4(&cfg.target_addr,10,84,0,1);
+#else
     IP_ADDR4(&cfg.target_addr,10,88,0,1);
+#endif
 #endif
     cfg.count=8;cfg.interval_ms=250;cfg.timeout_ms=1000;
     cfg.interface=esp_netif_get_netif_impl_index(netif);
@@ -165,10 +169,18 @@ void app_main(void)
     int dhcp=esp_netif_dhcpc_stop(netif);
     if(dhcp!=ESP_OK && dhcp!=ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED){ESP_LOGE(tag,"DHCP stop failed: %d",dhcp);return;}
     esp_netif_ip_info_t ip={0};IP4_ADDR(&ip.ip,10,88,0,2);IP4_ADDR(&ip.gw,10,88,0,1);IP4_ADDR(&ip.netmask,255,255,255,0);
+#if HC33_STA_HTTP
+    IP4_ADDR(&ip.ip,10,84,0,2);IP4_ADDR(&ip.gw,10,84,0,1);IP4_ADDR(&ip.netmask,255,255,0,0);
+#endif
     ESP_ERROR_CHECK(esp_netif_set_ip_info(netif,&ip));
+#if HC33_STA_HTTP
+    esp_netif_dns_info_t dns={0};dns.ip.type=ESP_IPADDR_TYPE_V4;IP4_ADDR(&dns.ip.u_addr.ip4,10,84,0,1);
+    ESP_ERROR_CHECK(esp_netif_set_dns_info(netif,ESP_NETIF_DNS_MAIN,&dns));
+    ESP_LOGI(tag,"HTTP test static IP=10.84.0.2/16 gateway/DNS=10.84.0.1 over native STA only");
+#endif
     #endif
 #endif
-#if HC33_STA_UART
+#if HC33_STA_UART || HC33_STA_HTTP
     /* A 30 ms wildcard dwell can miss DTIM10 full S1G Beacons. This bench
      * is explicitly US channel 25 (914.5 MHz / 1 MHz), like both Mesh peers. */
     uint8_t channel=25;
@@ -221,5 +233,9 @@ void app_main(void)
     ESP_LOGI(tag,"AP ASSOCIATION PASS; DHCP/IP traffic and Mesh peering are separate checks");
 #if defined(HC33_STA_PING) && HC33_STA_PING
     ping_ap(netif);
+#if HC33_STA_HTTP
+    extern void hc33_http_probe(esp_netif_t *);
+    hc33_http_probe(netif);
+#endif
 #endif
 }

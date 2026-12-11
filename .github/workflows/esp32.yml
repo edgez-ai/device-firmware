@@ -6,6 +6,10 @@ on:
         description: Build the temporary-UART HC33 native STA gateway probe only
         type: boolean
         default: false
+      sta_http:
+        description: Test native HC33 STA HTTP through nRF AP and Mesh/BATMAN
+        type: boolean
+        default: false
       raw_probe:
         description: Build passive dual-Beacon and Mesh-action receiver only
         type: boolean
@@ -26,7 +30,7 @@ permissions:
   contents: read
 jobs:
   esp32:
-    if: ${{ !inputs.sta_probe && !inputs.raw_probe && !inputs.mesh_peer }}
+    if: ${{ !inputs.sta_probe && !inputs.sta_http && !inputs.raw_probe && !inputs.mesh_peer }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -82,7 +86,7 @@ jobs:
           retention-days: 7
 
   sta-probe:
-    if: ${{ inputs.sta_probe || inputs.raw_probe || inputs.mesh_peer }}
+    if: ${{ inputs.sta_probe || inputs.sta_http || inputs.raw_probe || inputs.mesh_peer }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -111,14 +115,17 @@ jobs:
           RAW_PROBE: ${{ inputs.raw_probe }}
           STA_PROBE: ${{ inputs.sta_probe }}
           MESH_PEER: ${{ inputs.mesh_peer }}
+          STA_HTTP: ${{ inputs.sta_http }}
         run: |
           selected=0
-          for mode in "$RAW_PROBE" "$STA_PROBE" "$MESH_PEER"; do
+          for mode in "$RAW_PROBE" "$STA_PROBE" "$MESH_PEER" "$STA_HTTP"; do
             if [ "$mode" = true ]; then selected=$((selected+1)); fi
           done
           test "$selected" -eq 1
           if [ "$MESH_PEER" = true ]; then
             flags="-DHC33_MESH_PEER=ON -DHC33_MESH_PEER_CONTINUOUS=ON -DHC33_DUAL_BEACON_OBSERVER=OFF -DHC33_STA_UART=OFF -DHC33_STA_PING=OFF"
+          elif [ "$STA_HTTP" = true ]; then
+            flags="-DHC33_MESH_PEER=OFF -DHC33_DUAL_BEACON_OBSERVER=OFF -DHC33_STA_UART=OFF -DHC33_STA_PING=ON -DHC33_STA_HTTP=ON"
           elif [ "$RAW_PROBE" = true ]; then
             flags="-DHC33_DUAL_BEACON_OBSERVER=ON -DHC33_STA_UART=OFF -DHC33_STA_PING=OFF"
           else
@@ -143,6 +150,6 @@ jobs:
           (cd "$output" && sha256sum *.bin *.elf > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: hc33-${{ inputs.mesh_peer && 'mesh-peer' || inputs.raw_probe && 'raw-mpm' || 'sta-uart' }}-${{ github.sha }}
+          name: hc33-${{ inputs.sta_http && 'sta-http' || inputs.mesh_peer && 'mesh-peer' || inputs.raw_probe && 'raw-mpm' || 'sta-uart' }}-${{ github.sha }}
           path: artifacts/hc33-sta-uart/
           retention-days: 3
