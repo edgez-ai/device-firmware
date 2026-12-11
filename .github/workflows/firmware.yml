@@ -145,6 +145,10 @@ jobs:
           mkdir -p "$output/licenses"
           cp "$build/firmware.hex" "$build/firmware.elf" "$output/"
           cp "$build/zephyr/.config" "$output/zephyr.config"
+          if [[ "$PROBE_ARTIFACT" == nrf54-ap-mesh-batman-http ]]; then
+            grep -qx 'CONFIG_NET_IF_MAX_IPV4_COUNT=3' "$output/zephyr.config"
+            grep -qx 'CONFIG_NET_TCP=y' "$output/zephyr.config"
+          fi
           cp LICENSE "$output/licenses/DEVICE-FIRMWARE-APACHE-2.0"
           cp FIRMWARE-LICENSING.md THIRD-PARTY-NOTICES.md "$output/"
           cp firmware/platforms/mm-iot-zephyr/submodules/mm-iot-sdk/LICENSES/* "$output/licenses/"
