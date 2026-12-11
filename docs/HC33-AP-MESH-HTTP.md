@@ -1,5 +1,37 @@
 # HC33 STA through nRF AP and Mesh/BATMAN
 
+## Relay and SPI comparison
+
+The earlier `54a63a2` image, which has BATMAN but lacks the HC33 Ethernet
+bridge, established a Jetson Mesh peer and selected the BATMAN gateway.
+Its DNS request failed and the MM8108 reported `ab99326e11:384 (hart:2)`
+at 13.451 seconds. The 32 MHz `0fb8dab` relay image was then restored.
+Both bridge ports attached and Mesh briefly started before the same
+assertion at 4.800 seconds, before peering. Both application images passed
+full readback and the settings/factory reference matched after each run.
+The failure therefore reproduces independently of the HC33 bridge.
+
+The 8 MHz relay control `52f67ec` was built in
+[Actions 48872217784](https://github.com/edgez-ai/device-firmware/actions/runs/48872217784).
+The Mesh tests passed, the artifact source manifest and checksums matched,
+and the ELF's SPI configuration read back 8 MHz versus 32 MHz in `0fb8dab`.
+The host source change was confined to the test device-tree overlay.
+The radio again started Mesh, selected the BATMAN gateway and asserted
+`ab99326e11:384 (hart:2)` at 7.365 seconds. This clock change did not prevent
+the failure. The pinned SDK's `bcf_boardtype_0804.mbin` and
+`bcf_mf15457.mbin` were also byte-identical, so switching between those file
+names would use the same calibration data.
+
+All three tests reported chip firmware `rel_mm8108_2_0_0_2026_Apr_21`.
+For vendor diagnosis, the first radio assert is the primary event. The
+later command timeouts follow the SDK's recovery handler refusing an active
+AP restart. The underlying assertion condition is still unknown. Raw RTT
+for the comparison is retained under the local `reboot-check` and
+`spi-control` directories. The original `0fb8dab` relay was restored with
+full readback and matching settings/factory. Final RTT still reported
+repeated Beacon generation failures. Jetson's Mesh remained COMPLETED and
+its BATMAN server was active. The HC33 end-to-end HTTP test remains failed.
+
 ## J-Link and cold-start follow-up — not recovered
 
 J-Link 607000398 became available again. With J-Link 9.30a, the target was
