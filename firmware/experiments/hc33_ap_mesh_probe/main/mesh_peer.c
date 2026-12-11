@@ -20,7 +20,8 @@ static const char *tag="hc33_mesh_peer";
 static struct edgez_umac_mesh_runtime runtime;
 static struct edgez_rf_backend_ops radio;
 static uint8_t beacon[384];static size_t beacon_len;static bool enabled;
-static unsigned ap_beacons,mesh_beacons,ap_tim10;
+static unsigned ap_beacons,mesh_beacons,ap_tim10,jetson_beacons,s1g_beacons;
+extern int hc33_mesh_discovery_rx(bool enable);
 static atomic_uint tx_complete,tx_failed,restarts,dropped;
 /* Driver callbacks borrow packets. Copy into a bounded queue so runtime peer
  * state, timers and radio commands are always owned by this application task. */
@@ -88,6 +89,11 @@ void app_main(void)
     if(!rc)rc=edgez_umac_mesh_runtime_start(&runtime);
     ESP_LOGI(tag,"runtime_start rc=%d running=%d vif=%u last_driver=%d",rc,runtime.running,runtime.umac.vif_id,runtime.umac.last_driver_status);
     if(rc){edgez_rf_unbind_umac();edgez_umac_detach_observer(&observer);vQueueDelete(events);return;}
+#if defined(HC33_MESH_DISCOVERY_RX) && HC33_MESH_DISCOVERY_RX
+    rc=hc33_mesh_discovery_rx(true);
+    ESP_LOGI(tag,"same-channel discovery receive filter rc=%d; no scan job/hop/probe",rc);
+    if(rc) {edgez_umac_mesh_runtime_stop(&runtime);edgez_rf_unbind_umac();edgez_umac_detach_observer(&observer);vQueueDelete(events);return;}
+#endif
     uint32_t start=xTaskGetTickCount()*portTICK_PERIOD_MS,next=0,summary=0,sequence=0;
     ESP_LOGI(tag,"window seconds=%u initial_ms=%lu",(unsigned)HC33_MESH_PEER_SECONDS,(unsigned long)start);
     while(!atomic_load(&restarts)) {
@@ -104,6 +110,9 @@ void app_main(void)
                 if(e.rx.frequency_hz==914500000 && e.rx.bandwidth_mhz==1 && hc33_parse_beacon(e.rx.data,e.rx.length,&b)==1) {
                     if(b.ap_source && (b.ap_id||b.cssid_present)){ap_beacons++;ap_tim10+=b.tim&&b.dtim_period==10;}
                     if(b.mesh_source&&b.mesh_id)mesh_beacons++;
+                    if(b.kind==HC33_S1G_BEACON)s1g_beacons++;
+                    static const uint8_t jetson[6]={0x0e,0xbf,0x74,0,0x22,0xe1};
+                    if(b.mesh_id && !memcmp(b.source,jetson,6))jetson_beacons++;
                 }
                 edgez_umac_dispatch_rx_frame(&runtime.umac,&e.rx);
             }
@@ -121,10 +130,14 @@ void app_main(void)
             for(unsigned i=0;i<EDGEZ_UMAC_MAX_PEERS;i++)established+=runtime.peering_manager.slots[i].in_use && runtime.peering_manager.slots[i].peering.state==EDGEZ_PEERING_ESTABLISHED;
             ESP_LOGI(tag,"Mesh candidates=%u allocated=%u established=%u transitions=%u failures=%u",candidates,(unsigned)edgez_umac_peer_count(&runtime.umac),established,runtime.peering_manager.transitions,runtime.peering_manager.operation_failures);
             ESP_LOGI(tag,"AIR AP=%u AP_TIM10=%u MESH=%u",ap_beacons,ap_tim10,mesh_beacons);
+            ESP_LOGI(tag,"DISCOVERY S1G=%u JETSON_MESH=%u",s1g_beacons,jetson_beacons);
             ESP_LOGI(tag,"TX complete=%u failed=%u restarts=%u queue_drop=%u",atomic_load(&tx_complete),atomic_load(&tx_failed),atomic_load(&restarts),atomic_load(&dropped));summary=now+10000;
         }
 
     }
+#if defined(HC33_MESH_DISCOVERY_RX) && HC33_MESH_DISCOVERY_RX
+    ESP_LOGI(tag,"discovery receive filter stop rc=%d",hc33_mesh_discovery_rx(false));
+#endif
     rc=edgez_umac_mesh_runtime_stop(&runtime);edgez_rf_unbind_umac();
     edgez_umac_detach_observer(&observer);vQueueDelete(events);
     ESP_LOGI(tag,"configured stop rc=%d",rc);

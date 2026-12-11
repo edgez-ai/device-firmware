@@ -2,6 +2,7 @@
 cmake_minimum_required(VERSION 3.16)
 option(HC33_MESH_PEER_CONTINUOUS "Keep the explicit Mesh peer running until restart/fault" OFF)
 option(HC33_MESH_PEER "Open Mesh peer using the source RF-only adapter" OFF)
+option(HC33_MESH_DISCOVERY_RX "Receive same-channel discovery Beacons in the explicit RF-only Mesh test" ON)
 option(HC33_STA_UART "Receive temporary native STA credentials over UART0" OFF)
 option(HC33_STA_PING "Bounded static-IP ping after native STA association" OFF)
 option(HC33_DUAL_BEACON_OBSERVER "Passive raw AP and Mesh Beacon observer" OFF)
