@@ -267,3 +267,10 @@ This mode uses DHCP, pings the obtained gateway eight times, and retains the
 DTIM are separate reported checks. It does not run Mesh or change the gateway.
 Program only the existing 3 MiB application slot at 0x10000 after checking
 board identity and partition layout; never flash CI bootloader/partition files.
+
+The UART gateway profile uses three bounded directed scans of US channel 25,
+914.5 MHz / 1 MHz, at 1500 ms per dwell. This covers the 1024 ms DTIM10 full
+Beacon interval; the native default 30 ms wildcard dwell is insufficient to
+establish absence of an AP. The same channel/dwell is used for the first three
+native connection scans. This is a fixed bench profile, not a production roam
+policy. CI includes the resolved sdkconfig alongside the application.

@@ -168,11 +168,36 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_netif_set_ip_info(netif,&ip));
     #endif
 #endif
+#if HC33_STA_UART
+    /* A 30 ms wildcard dwell can miss DTIM10 full S1G Beacons. This bench
+     * is explicitly US channel 25 (914.5 MHz / 1 MHz), like both Mesh peers. */
+    uint8_t channel=25;
+    struct mmwlan_scan_config internal_scan=MMWLAN_SCAN_CONFIG_INIT;
+    internal_scan.dwell_time_ms=1500;
+    internal_scan.selected_channels=&channel;
+    internal_scan.selected_channels_len=1;
+    internal_scan.selective_scan_attempts=3;
+    rc=mmwlan_set_scan_config(&internal_scan);
+    if(rc) { ESP_LOGE(tag,"Scan configuration failed: %d",rc);return; }
+    for(unsigned attempt=0;attempt<3 && !found_ap;attempt++) {
+        struct mmwlan_scan_req req=MMWLAN_SCAN_REQ_INIT;
+        req.scan_rx_cb=scan_rx;req.scan_complete_cb=scan_done;
+        req.args.dwell_time_ms=1500;
+        req.args.selected_channels=&channel;req.args.selected_channels_len=1;
+        req.args.ssid_len=ap_name_len;memcpy(req.args.ssid,ap_name,ap_name_len);
+        ESP_LOGI(tag,"Targeted scan attempt=%u channel=25 dwell=1500 ms",attempt+1);
+        rc=mmwlan_scan_request(&req);
+        if(rc || xSemaphoreTake(scanned,pdMS_TO_TICKS(10000))!=pdTRUE) {
+            ESP_LOGE(tag,"Scan failed or timed out: %d",rc);return;
+        }
+    }
+#else
     struct mmhalow_scan_args args = { .complete_cb=scan_done, .rx_cb=scan_rx };
     rc = mmhalow_scan(&args);
     if (rc || xSemaphoreTake(scanned,pdMS_TO_TICKS(20000)) != pdTRUE) {
         ESP_LOGE(tag,"Scan failed or timed out: %d",rc); return;
     }
+#endif
     if (!found_ap) { ESP_LOGW(tag,"Target AP not observed; no association attempted"); return; }
     mmhalow_wifi_config_t conf = { .sta=MMWLAN_STA_ARGS_INIT };
     memcpy(conf.sta.ssid, ap_name, ap_name_len);

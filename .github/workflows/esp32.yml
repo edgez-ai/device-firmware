@@ -95,6 +95,7 @@ jobs:
           cp LICENSE "$output/licenses/DEVICE-FIRMWARE-APACHE-2.0"
           cp firmware/esp32/platforms/esp-halow/halow/components/mm-iot-sdk/LICENSES/* "$output/licenses/"
           cp FIRMWARE-LICENSING.md "$output/"
+          cp "$project/sdkconfig" "$output/sdkconfig-build.txt"
           git rev-parse HEAD > "$output/SOURCE-MANIFEST.txt"
           git submodule status --recursive >> "$output/SOURCE-MANIFEST.txt"
           (cd "$output" && sha256sum *.bin *.elf > SHA256SUMS)
