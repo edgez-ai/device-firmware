@@ -66,12 +66,22 @@ pass is claimed. HC33 was not reset or flashed in this phase.
 While awaiting that physical operation, Jetson was restored to healthy AP-only
 operation (DTIM10) with `HALOW_MESH_ENABLED=0` and
 `HALOW_MESH_OPEN_PROBE=0`; its start time is
-`2026-12-11T11:59:13.035707512Z`. The loaded dc2432b image is
+`2026-12-11T11:59:13.035707512Z`. The loaded dc2432b image at that point was
 `sha256:1274001d2a335520d86e3a2cdefe241c6fbebbcbb43c2aec85c860ac259b98be`.
-nRF is not currently a working Mesh peer. The corrected b546336 status image
-is being built separately; this note must be updated after its deployment or
-any subsequent physical-recovery test. Raw UART/RTT and gateway observations
-remain local under artifacts/jetson-mesh-20261211; none are committed.
+The corrected b546336 image subsequently passed
+[Actions 48778500441](https://github.com/edgez-ai/openwrt-firmware/actions/runs/48778500441),
+including all 57 unit tests and the image/configuration smoke checks. Its
+checksum-verified image was deployed at `2026-12-11T12:08:54.691534294Z` as
+`sha256:46db9eba160ea62d459c419866f86888114f52e8cdc5e0dbd6fcf91d85a54578`.
+Final REST readback: AP ENABLED, DTIM10, Mesh disabled, session checks disabled,
+empty peer-health list; container healthy and WASM endpoint HTTP 404. Installed
+driver files again matched their pre-upgrade hashes. No native radio reload was
+requested. Positive live-Mesh API classification still awaits a working bench;
+the pinned CLI normal-EOF behavior is covered by the new regression test.
+nRF is not currently a working Mesh peer. Physical power-cycle confirmation
+and final three-reset / stable three-node / payload tests remain outstanding.
+Raw UART/RTT and gateway observations remain local under
+artifacts/jetson-mesh-20261211; none are committed.
 
 ## nRF54 MCU restart test: Jetson auto-rejoin not passed
 
