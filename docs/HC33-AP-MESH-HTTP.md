@@ -1,5 +1,54 @@
 # HC33 STA through nRF AP and Mesh/BATMAN
 
+## J-Link and cold-start follow-up — not recovered
+
+J-Link 607000398 became available again. With J-Link 9.30a, the target was
+identified as nRF54L15 (CPUID 0x411fd210). Every programmed byte of the
+deployed 0fb8dab relay application matched its original HEX. Existing
+settings/factory reference comparisons also passed; no application flash,
+full erase, recover or new device-data backup was performed in this check.
+
+The newly observed startup failure is a HaLow firmware assertion,
+`ab99326e11:384 (hart:2)`, followed by blocked TX/command timeouts and Mesh
+startup or teardown failure (`-3`, driver error 6). Several attempts failed
+before Mesh started; others briefly started Mesh before the assertion.
+This is a later startup failure, and does not by itself establish the cause
+of the earlier running-but-stalled BATMAN forwarding state.
+
+Bounded controls reproduced the assertion with the BATMAN helper stopped,
+with HC33 held in ROM, and finally with Jetson's Mesh network disabled as
+well (Jetson AP remained enabled). In the last control there were no Mesh
+neighbors; software Beacon TX initially completed before the assertion at
+approximately 7.932 seconds of radio uptime. The user also confirmed a full
+physical power disconnect/reconnect of nRF + HaLow; this did not restore
+working Mesh forwarding. These controls do not isolate a single root cause,
+but show that active HC33 traffic, BATMAN traffic or Jetson Mesh traffic
+alone is not required for the startup failure. GPIO rail voltage was not
+measured, so GPIO cycling is not treated as proof of physical cold power.
+
+The MCU itself remained responsive: the system tick advanced, fault status
+registers were clear, and its main thread was in the post-Mesh-error status
+loop. The library RTT reader returned empty despite a full target RTT ring;
+reading and consuming that ring directly recovered the pending diagnostics.
+An empty library RTT read therefore did not prove that boot had stalled.
+
+Restoring Jetson's Mesh network through enable/select/reconnect commands
+did not return mesh0 from managed mode to Mesh operation. A normal restart
+of the existing gateway container restored it, without a host reboot or
+driver reload. Final checks: mesh0 is a Mesh point, EZ-MESH-TEST,
+914.5 MHz / 1 MHz, supplicant COMPLETED; wlan0 is ENABLED with DTIM period
+10. The existing BATMAN helper is running again at 10.84.0.1/16, gateway
+server 10/10 Mbit. Jetson's own `http://example.com/` returned HTTP 200.
+There are no established Mesh peers. HC33 was released from ROM back into
+its unchanged STA application; nRF remains in the failed radio state.
+Configured AP state is not evidence that nRF is transmitting valid Beacons.
+
+The end-to-end HC33 HTTP recheck remains **failed**, not recovered by the
+cold start. Further work must isolate the MM firmware/driver startup assert
+and then repeat the exact HC33 reboot/HTTP test. No speculative radio fix or
+replacement firmware was deployed. Bounded logs and read-only image/CPU
+checks remain local in artifacts/hc33-ap-relay-20261211/reboot-check.
+
 ## Latest recheck — HC33 reboot: HTTP failed
 
 Only HC33 was rebooted; neither nRF nor Jetson was reset, reflashed or given
