@@ -112,6 +112,7 @@ jobs:
             -DEDGEZ_RF_MORSEMICRO_ROOT="$PWD/firmware/platforms/mm-iot-zephyr/submodules/edgez-rf-morsemicro"
           cmake --build /tmp/mesh-tests --target edgez_umac_mesh_runtime_test edgez_umac_mesh_controller_test edgez_mesh_mpm_test edgez_umac_mesh_ops_test --parallel 4
           ctest --test-dir /tmp/mesh-tests -R '^(edgez_umac_mesh_runtime_test|edgez_umac_mesh_controller_test|edgez_mesh_mpm_test|edgez_umac_mesh_ops_test)$' --output-on-failure
+          EDGEZ_HALOW_MESH_SOURCE_ROOT="$PWD/mesh-source" python3 tests/test_shared_mesh.py
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

@@ -31,6 +31,11 @@ static void shared_command(struct umac_data *umacd, const struct umac_evt *evt)
         break;
     case SHARED_REMOVE:
         if (r->vif == shared_vif && shared_vif != MMDRV_VIF_ID_INVALID) {
+#if defined(AP_MESH_FW_CONFIG) && AP_MESH_FW_CONFIG
+            extern int mmwlan_edgez_mesh_discovery_rx(uint16_t vif,bool enable);
+            rc=mmwlan_edgez_mesh_discovery_rx(shared_vif,false);
+            if(rc!=MMWLAN_SUCCESS)break;
+#endif
             rc = mmwlan_edgez_remove_mesh_vif(shared_vif);
             if (rc == MMWLAN_SUCCESS) shared_vif = MMDRV_VIF_ID_INVALID;
         }
@@ -47,6 +52,10 @@ static void shared_command(struct umac_data *umacd, const struct umac_evt *evt)
         if (rc == MMWLAN_SUCCESS) {
             uint16_t ap_vif = umac_interface_get_vif_id(umacd, UMAC_INTERFACE_AP);
             rc = ap_vif != MMDRV_VIF_ID_INVALID ? mmwlan_edgez_beacon_timer(ap_vif, true) : MMWLAN_UNAVAILABLE;
+        }
+        if(rc==MMWLAN_SUCCESS) {
+            extern int mmwlan_edgez_mesh_discovery_rx(uint16_t vif,bool enable);
+            rc=mmwlan_edgez_mesh_discovery_rx(r->vif,true);
         }
 #endif
         break;
@@ -104,8 +113,10 @@ bool mmwlan_shared_rx(struct mmpkt *p,uint16_t channel)
     const uint8_t *data=mmpkt_get_data_start(v);size_t n=mmpkt_get_data_length(v);
     if (m->flags & (MMDRV_RX_FLAG_ERROR|MMDRV_RX_FLAG_CRC_ERROR)) n=0;
     if (m->flags & MMDRV_RX_FLAG_FCS_INCLUDED) n=n>4 ? n-4 : 0;
-    /* Observe foreign beacons too; leave native AP packet ownership untouched. */
-    bool beacon=n>=24 && (data[0]&0xfc)==0x80;
+    /* Observe both Beacon formats. Unassigned discovery has no native VIF;
+     * consume it after copying, while preserving real AP ownership. */
+    bool beacon=shared_is_beacon(data,n);
+    owned=owned || shared_owns_unassigned_beacon(shared_vif,m->vif_id,data,n);
     if (n && (owned || beacon)) {
         struct edgez_umac_rx_frame f={.data=data,.length=n,.frequency_hz=(uint32_t)m->freq_100khz*100000U,
             .timestamp_ms=m->read_timestamp_ms,.rssi_dbm=m->rssi,.noise_dbm=m->noise_dbm,

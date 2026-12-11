@@ -39,6 +39,19 @@ int mmwlan_edgez_config_mesh(uint16_t vif, bool stop)
               vif, stop, rc, mmwlan_edgez_mesh_fwret);
     return rc;
 }
+/* Same SCAN_CONFIG ABI as the public mmdrv_cfg_scan(), scoped to Mesh VIF
+ * like the pinned Linux Morse driver. Do not select the invalid/global VIF. */
+int mmwlan_edgez_mesh_discovery_rx(uint16_t vif,bool enable)
+{
+    if(!driver_data.started)return MMWLAN_NOT_RUNNING;
+    if(vif>=UINT8_MAX)return MMWLAN_INVALID_ARGUMENT;
+    struct morse_cmd_req_scan_config cmd=MORSE_COMMAND_INIT(cmd,
+        MORSE_CMD_ID_SCAN_CONFIG,vif,.enabled=enable?1:0);
+    enum mmwlan_status rc=morse_cmd_tx(&driver_data,NULL,
+        (struct morse_cmd_req *)&cmd,0,0,false);
+    MMLOG_INF("Mesh discovery RX vif=%u enabled=%u rc=%u\n",vif,enable,rc);
+    return rc;
+}
 int mmwlan_edgez_beacon_timer(uint16_t vif, bool enabled)
 {
     if (!driver_data.started) return MMWLAN_NOT_RUNNING;
