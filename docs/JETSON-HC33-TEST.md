@@ -1,5 +1,78 @@
 # Jetson1 / HC33 gateway validation — 2026-12-11
 
+## nRF54 MCU restart test: Jetson auto-rejoin not passed
+
+Tested the retained nRF image 146aa76 with one normal J-Link/SYSRESETREQ reset
+on probe 607000398 / Cortex-M33 CPUID 0x411fd210. Jetson and HC33 were not reset.
+After a fresh AP enable and Mesh runtime_start=0, a 90-second capture showed
+only one established neighbor (HC33); Jetson's old ESTAB row was not evidence
+of a new nRF session. AP timing read back 100 TU / DTIM10. No firmware assert
+occurred in this baseline reset test, and settings/factory matched the existing
+reference in memory. HC33's subsequently attached passive UART receiver kept
+its runtime/connection age; no DTR/RTS reset command was used.
+
+Source inspection found that the shared receiver observed foreign legacy
+Beacons but did not observe foreign S1G Beacons. A bounded repair experiment
+(ee1c571, Actions 48769967530) added S1G/short-Beacon ownership checks, a 12-frame
+slab and a Mesh-VIF-scoped SCAN_CONFIG. Four Mesh tests plus the shared ownership
+ASan/UBSan check and firmware build passed. Hardware did not: SCAN_CONFIG
+returned success around 3.5 s, then `ab99326e11:384 (hart:2)` asserted around
+6.2 s, and HC33's nRF AP/Beacon counters stopped. This is not a validated repair;
+the exact closed-firmware assertion cause is still unproven. Linux driver API
+acceptance cannot establish compatibility with the embedded MM8108 firmware.
+
+The complete experiment was reverted by 0d46801; active nRF source/build entry
+is restored to its pre-test state. The known 146aa76 application was normally
+reprogrammed and verified without erase/recover or settings writes. A brief
+initial recovery did not persist: HC33 AP counters stopped and native logs
+reported Failed to generate beacon. CPU was running, not halted by debugging.
+The already-verified HaLow-only GPIO rail cycle (P2.00 low 5.2 seconds with
+signals isolated) then restored AP transmission and the HC33 neighbor, with
+no firmware assert in that 50-second recovery capture. Settings/factory still
+matched the existing reference. HC33 AP/TIM10 counts advanced from 8782 to
+8879 in consecutive periodic snapshots. nRF still lacked its Jetson neighbor,
+so the known gateway-container restart procedure was used afterward to clear
+the old Jetson session and restore the working three-node bench. Neither
+container restart nor HaLow rail cycle is counted as automatic recovery.
+During the original isolated MCU test and the diagnostic image test, Jetson's
+container remained at `2026-12-11T10:24:39.301079148Z`; the later recovery
+restart is explicitly a separate step. HC33 firmware was not reset or flashed.
+
+After that explicitly separate manual recovery, both Jetson station entries
+were ESTAB; nRF reported neighbors=2 / allocated=2 / established=2 with AP
+still enabled and no radio restart. HC33's received AP/TIM10 periodic counts
+advanced 10050 -> 10147 -> 10245, and it also reported two established peers.
+Settings/factory still matched. The recovery container start timestamp is
+`2026-12-11T11:18:56.763165639Z`; it must not be confused with the unchanged
+container timestamp during the original isolated reset test.
+
+The known firmware remains deployed; automatic nRF-to-Jetson recovery after
+an isolated MCU reset still needs work. Raw captures remain local in
+artifacts/jetson-mesh-20261211; no device backup was created.
+
+## Jetson follow-up assessment
+
+The deployed gateway's `jetson/docker/mesh_runtime.py:mesh_joined` checks local
+interface type and supplicant COMPLETED; its comment already distinguishes
+local join from remote peering. `gateway_status.py:snapshot` publishes raw peer
+state. These are service/startup checks, not bidirectional link verification.
+Keep service health separate from per-peer availability: a lone Mesh node may
+legitimately have no neighbors, and idle traffic is not a failure condition.
+
+Priorities from the reset tests are: expose a separate verified/stale peer
+health state; implement and validate a bounded, single-peer MPM reset/rejoin
+path with cooldown/backoff; and isolate Mesh userspace restart from AP/REST
+where the shared radio permits. Do not blindly schedule peer-remove/add:
+peer-add was rejected on the current auto-peer network and peer-remove alone
+left HOLDING. Whole-container restart is a recovery fallback, not the intended
+normal peer-recovery mechanism. Beacon/RX counters alone cannot prove that a
+rebooted node still owns its old session. Reliable automatic detection needs
+bidirectional probes/session evidence; the current bench lacks a validated
+Mesh payload/IP/heartbeat path. Add asymmetric MCU-reset tests alongside that
+path, and retain the independent AP/DTIM observer. No Jetson auto-recovery
+implementation is claimed in this assessment; nRF S1G discovery remains a
+separate unresolved device-side issue.
+
 ## HC33 reboot recovery: receive-filter fix
 
 This supersedes the HC33 asymmetric-reboot limitation in the earlier milestone
