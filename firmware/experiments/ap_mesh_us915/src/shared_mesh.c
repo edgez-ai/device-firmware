@@ -26,10 +26,10 @@ extern int mmwlan_edgez_probe_detail(unsigned int);
 static struct edgez_umac_mesh_runtime runtime;
 static uint8_t beacon[384];static size_t beacon_len;static bool beacon_enabled;
 static atomic_t dropped,restarts;
-static unsigned rx_count,tx_count,tx_failed,tx_queued,data_count,mpm_submits,mpm_completions,s1g_count,jetson_s1g;
+static unsigned rx_count,tx_count,tx_failed,tx_queued,data_count,mpm_submits,mpm_completions;
 struct mesh_event {void *fifo_reserved;bool tx;struct edgez_umac_rx_frame rx;
     struct edgez_umac_tx_status status;uint8_t bytes[SHARED_FRAME_MAX];};
-K_MEM_SLAB_DEFINE(mesh_events,sizeof(struct mesh_event),12,4);
+K_MEM_SLAB_DEFINE(mesh_events,sizeof(struct mesh_event),4,4);
 K_FIFO_DEFINE(mesh_queue);
 static void receive(const struct edgez_umac_rx_frame *f)
 {
@@ -144,15 +144,7 @@ int shared_mesh_run(void)
                     LOG_INF("stage=mpm_done action=%u seq=%u flags=%u tries=%u",e->bytes[25],
                         (unsigned)((e->bytes[22]|e->bytes[23]<<8)>>4),e->status.status_flags,e->status.attempts);
                 edgez_umac_dispatch_tx_status(&runtime.umac,&e->status);
-            } else {
-                rx_count++;
-                if(e->rx.frequency_hz==914500000 && e->rx.bandwidth_mhz==1 &&
-                   shared_is_beacon(e->bytes,e->rx.length) && (e->bytes[0]&0xfc)==0x1c) {
-                    static const uint8_t jetson[6]={0x0e,0xbf,0x74,0,0x22,0xe1};
-                    s1g_count++;if(!memcmp(e->bytes+4,jetson,6))jetson_s1g++;
-                }
-                edgez_umac_dispatch_rx_frame(&runtime.umac,&e->rx);
-            }
+            } else {rx_count++;edgez_umac_dispatch_rx_frame(&runtime.umac,&e->rx);}
             k_mem_slab_free(&mesh_events,e);
         }
         edgez_umac_mesh_runtime_tick(&runtime,(uint32_t)now);
@@ -169,7 +161,6 @@ int shared_mesh_run(void)
                 runtime.peering_manager.slots[i].peering.state==EDGEZ_PEERING_ESTABLISHED;
             LOG_INF("stage=mesh neighbors=%u allocated=%u established=%u rx=%u data=%u",
                 neighbors,(unsigned)edgez_umac_peer_count(&runtime.umac),established,rx_count,data_count);
-            LOG_INF("stage=discovery s1g=%u jetson_s1g=%u",s1g_count,jetson_s1g);
             LOG_INF("stage=tx queued=%u complete=%u failed=%u dropped=%d",
                 tx_queued,tx_count,tx_failed,(int)atomic_get(&dropped));
             LOG_INF("stage=AP enabled=%d vif=%d queued=%d restarts=%d",

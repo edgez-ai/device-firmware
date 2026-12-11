@@ -7,16 +7,6 @@ int main(void) {
  assert(shared_owns_rx(0,0));assert(!shared_owns_rx(0,1));
  assert(!shared_owns_rx(UINT16_MAX,255));assert(!shared_owns_rx(256,0));
  assert(!shared_owns_rx(UINT8_MAX,UINT8_MAX));
- uint8_t sg[32]={0x1c};
- assert(shared_is_beacon(sg,15));assert(!shared_is_beacon(sg,14));
- sg[1]=7;assert(shared_is_beacon(sg,23));assert(!shared_is_beacon(sg,22));
- assert(shared_owns_unassigned_beacon(0,255,sg,23));
- assert(!shared_owns_unassigned_beacon(0,1,sg,23));
- assert(!shared_owns_unassigned_beacon(255,255,sg,23));
- sg[0]=0x1d;assert(!shared_is_beacon(sg,32));sg[0]=0xd0;
- assert(!shared_is_beacon(sg,32));assert(!shared_owns_unassigned_beacon(0,255,sg,32));
- sg[0]=0x80;assert(!shared_is_beacon(sg,32));
- assert(!shared_is_beacon(NULL,36));
  const uint8_t ap[6]={2,1,2,3,4,5};const uint8_t ssid[]="test-ap";
  uint8_t request[80]={0x40};memset(request+4,255,6);memset(request+16,255,6);
  request[24]=0;request[25]=sizeof(ssid)-1;memcpy(request+26,ssid,sizeof(ssid)-1);

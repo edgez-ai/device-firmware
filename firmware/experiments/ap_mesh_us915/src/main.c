@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include <zephyr/kernel.h>
 #include <string.h>
-#include <stdlib.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_mgmt.h>
@@ -23,15 +22,8 @@ static void edgez_log(void *ctx, enum edgez_diagnostic_level level,
     ARG_UNUSED(ctx);
 #if defined(AP_MESH_SHARED_DEBUG) && AP_MESH_SHARED_DEBUG
     /* Keep state/MPM diagnostics and periodic counters, not every Beacon. */
-    if(!strcmp(component,"tx") && strstr(message,"subtype=8 "))return;
-    if(!strcmp(component,"rx")) {
-        const char *fc_text=strstr(message,"fc=0x");
-        if(fc_text) {
-            unsigned long fc=strtoul(fc_text+5,NULL,16);
-            if((fc&0xfcU)==0x80U || (fc&0xffU)==0x1cU)return;
-        }
-        if(strstr(message,"beacon peer="))return;
-    }
+    if((!strcmp(component,"tx") && strstr(message,"subtype=8 ")) ||
+       (!strcmp(component,"rx") && (strstr(message,"fc=0x0080") || strstr(message,"beacon peer="))))return;
 #endif
     if (level == EDGEZ_DIAGNOSTIC_ERROR) LOG_ERR("EdgeZ[%s] %s", component, message);
     else if (level == EDGEZ_DIAGNOSTIC_WARNING) LOG_WRN("EdgeZ[%s] %s", component, message);

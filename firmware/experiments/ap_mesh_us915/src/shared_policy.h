@@ -7,21 +7,6 @@
 #define SHARED_MESH_ID "EZ-MESH-TEST"
 static inline bool shared_owns_rx(uint16_t mesh_vif,uint8_t received_vif)
 { return mesh_vif<UINT8_MAX && mesh_vif==received_vif; }
-/* Both legacy and S1G Beacons belong to discovery, including short S1G
- * headers with optional next-TBTT/CSSID/ANO fields. Never route a truncated
- * header or a different protocol version as discovery. */
-static inline bool shared_is_beacon(const uint8_t *f,size_t n)
-{
-    if(!f || n<2 || (f[0]&3))return false;
-    if((f[0]&0xfc)==0x80)return n>=36;
-    if((f[0]&0xfc)!=0x1c)return false;
-    uint16_t fc=(uint16_t)f[0]|((uint16_t)f[1]<<8);
-    size_t header=15+((fc&0x0100)?3:0)+((fc&0x0200)?4:0)+((fc&0x0400)?1:0);
-    return n>=header;
-}
-static inline bool shared_owns_unassigned_beacon(uint16_t mesh_vif,uint8_t received_vif,
-                                                const uint8_t *f,size_t n)
-{ return mesh_vif<UINT8_MAX && received_vif==UINT8_MAX && shared_is_beacon(f,n); }
 enum shared_ap_rx_owner { SHARED_NOT_AP, SHARED_AP_DIRECTED, SHARED_AP_PROBE };
 /* mac80211 performs address/BSS demultiplexing after the radio driver. Native
  * UMAC instead trusts the firmware VIF, which is insufficient for a raw Mesh
