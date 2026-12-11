@@ -35,6 +35,40 @@ MAC fields are redacted. See the HC33 experiment README for the receiver and
 portable parser tests. No device backup is needed for subsequent tests in
 this session; existing verified rollback images are reused.
 
+## Continuous debug entry and final state
+
+The explicit `ap-mesh-openwrt-live-dtim10-us915` nRF profile sets
+`AP_MESH_RUN_SECONDS=0`. The existing shared debug profile retains its
+120-second limit; the default remains `ap-only-dtim10-us915`. HC33's explicit
+`HC33_MESH_PEER_CONTINUOUS=ON` modifier removes its 180-second peer-test limit;
+OFF keeps the bounded default. Neither option adds security or forwarding.
+
+Both live applications were built, programmed application-only and verified.
+They reported the zero/continuous setting on hardware. During a 215-second
+capture, the nRF peer remained ESTABLISHED past its old 120-second deadline;
+HC33 still reported ESTABLISHED at 191286 ms, beyond its old 180-second limit.
+The last nRF snapshot received 1606 frames and completed 1714 management TXs;
+AP remained enabled on VIF 1 with its Beacon queue advancing. The two initial
+nRF failed-TX reports did not increase after peering recovered. No event drops
+or hardware restarts were reported. HC33 reported zero TX/protocol failures,
+restarts and event drops. These are bounded observations of live mode, not a
+long-duration reliability or throughput certification.
+
+Repetitive per-Beacon debug messages are suppressed; MPM/state diagnostics and
+10-second counters remain. Queues/frame storage remain bounded. On HC33 exit,
+the RF worker is unbound before the observer and event queue are released.
+At completion the devices are intentionally left running: nRF AP + Mesh and
+HC33 Mesh peer. HC33 is no longer the AP STA in this live configuration.
+
+HC33 complete application digest and existing system/NVS/factory/device-data
+references verified successfully. nRF settings/factory readback matched the
+existing reference. No new device backup was created. Both continuous and
+bounded peer builds passed locally. The AP-only default was rebuilt without
+flashing it: its 1,024,520-byte filled binary is **byte-identical** to the
+verified rollback (`b5cbc6d83749d0ee18a2a44e53ebf13f68ba13febc7b39bf66d03877108c4684`).
+Matched live images, source/build context and phase results remain local under
+`artifacts/ap-mesh-apsta-20261210/`; nothing is pushed by this work.
+
 ## Cross-node Mesh peering milestone
 
 The source-built HC33 RF-only peer and nRF shared AP/Mesh backend now complete

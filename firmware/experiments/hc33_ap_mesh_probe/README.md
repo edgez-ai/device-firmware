@@ -2,7 +2,7 @@
 
 ## Explicit STA/IP and Mesh peer applications
 
-All three additional CMake switches are OFF by default and mutually exclusive.
+The three application selectors are OFF by default and mutually exclusive.
 `HC33_STA_PING=ON` retains native scan/association, uses transient
 10.88.0.2/24 on the HaLow netif, and sends eight ICMP requests to 10.88.0.1.
 A PASS requires eight replies. The nRF shared debug configuration supplies
@@ -24,7 +24,8 @@ Example configure (use the ESP-IDF environment described below):
 
 ```sh
 export EDGEZ_HALOW_MESH_SOURCE_ROOT=/path/to/edgez-halow-mesh
-cmake -DHC33_MESH_PEER=ON -DHC33_STA_PING=OFF \
+cmake -DHC33_MESH_PEER=ON -DHC33_MESH_PEER_CONTINUOUS=OFF \
+  -DHC33_STA_PING=OFF \
   -DHC33_DUAL_BEACON_OBSERVER=OFF \
   -S firmware/experiments/hc33_ap_mesh_probe \
   -B artifacts/hc33-ap-mesh-probe/build/hc33-probe
@@ -56,7 +57,8 @@ Against an existing configured ESP-IDF build, use the toolchain/Python setup
 from the build workaround below, then:
 
 ```sh
-cmake -DHC33_DUAL_BEACON_OBSERVER=ON \
+cmake -DHC33_DUAL_BEACON_OBSERVER=ON -DHC33_MESH_PEER=OFF \
+  -DHC33_MESH_PEER_CONTINUOUS=OFF -DHC33_STA_PING=OFF \
   -S firmware/experiments/hc33_ap_mesh_probe \
   -B artifacts/hc33-ap-mesh-probe/build/hc33-probe
 ninja -C artifacts/hc33-ap-mesh-probe/build/hc33-probe hc33_ap_mesh_probe.elf
@@ -66,7 +68,8 @@ python3 tests/test_hc33_dual_beacon.py
 Convert the ELF using the documented ESP32-S3/DIO/80-MHz/16-MB settings. Only
 the existing application slot at `0x10000` is programmed. Reuse the known STA
 observer image for rollback. To build the normal STA observer again, explicitly
-configure `HC33_DUAL_BEACON_OBSERVER=OFF`; do not leave a reused cache ON.
+configure all application selectors and `HC33_MESH_PEER_CONTINUOUS` OFF; do not
+leave a reused cache in another mode.
 The original `main/main.c` scan/association observer remains unchanged.
 
 Raw capture is bounded to 180 seconds, 32 queued frames and 40 detailed records
@@ -232,3 +235,18 @@ with nRF54 AP/Mesh, independently reporting one ESTABLISHED peer on both ends.
 A fresh HC33 reset during active nRF Mesh also rejoined successfully. Received
 Mesh Beacons/MPM actions and firmware peer-state updates provide the evidence;
 no secure data forwarding is claimed. See the latest shared-debug milestone.
+
+## Continuous peer bench
+
+For an explicit live bench, set `HC33_MESH_PEER=ON` and
+`HC33_MESH_PEER_CONTINUOUS=ON`, keeping STA/ping and raw observer OFF. This
+modifier removes the 180-second test deadline; hardware restart/fault still
+ends the runtime. Leaving it OFF retains the bounded default. Use nRF profile
+`ap-mesh-openwrt-live-dtim10-us915` for the matching continuous shared AP/Mesh
+backend. The nRF project default remains the verified AP-only rollback.
+
+Both live applications retain peering/state/MPM diagnostics and 10-second
+counters while suppressing repetitive per-Beacon logging. Allocations stay
+bounded. The HC33 event queue is released only after the RF callback worker is
+unbound when a runtime exits. Continuous mode is still an explicit open,
+no-forwarding diagnostic application; it does not enable security or routing.

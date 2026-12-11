@@ -13,6 +13,9 @@
 #include "edgez_diagnostics.h"
 #include "shared_policy.h"
 #include "beacon_parser.h"
+#ifndef HC33_MESH_PEER_SECONDS
+#define HC33_MESH_PEER_SECONDS 180
+#endif
 static const char *tag="hc33_mesh_peer";
 static struct edgez_umac_mesh_runtime runtime;
 static struct edgez_rf_backend_ops radio;
@@ -43,7 +46,8 @@ static void diagnostic(void *ctx,enum edgez_diagnostic_level level,const char *c
 {
     (void)ctx;
     /* Per-beacon TX already has counters; retain peering/state diagnostics. */
-    if(!strcmp(component,"tx") && strstr(message,"subtype=8 "))return;
+    if((!strcmp(component,"tx") && strstr(message,"subtype=8 ")) ||
+       (!strcmp(component,"rx") && (strstr(message,"fc=0x0080") || strstr(message,"beacon peer="))))return;
     ESP_LOGI(tag,"core[%s] %s",component,message);(void)level;
 }
 static int set_template(void *ctx,uint16_t vif,const struct edgez_rf_beacon_template *frame)
@@ -83,10 +87,14 @@ void app_main(void)
     if(!rc)rc=edgez_rf_bind_umac(&observer);
     if(!rc)rc=edgez_umac_mesh_runtime_start(&runtime);
     ESP_LOGI(tag,"runtime_start rc=%d running=%d vif=%u last_driver=%d",rc,runtime.running,runtime.umac.vif_id,runtime.umac.last_driver_status);
-    if(rc){edgez_rf_unbind_umac();return;}
+    if(rc){edgez_rf_unbind_umac();edgez_umac_detach_observer(&observer);vQueueDelete(events);return;}
     uint32_t start=xTaskGetTickCount()*portTICK_PERIOD_MS,next=0,summary=0,sequence=0;
-    while((uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS-start)<180000 && !atomic_load(&restarts)) {
+    ESP_LOGI(tag,"window seconds=%u initial_ms=%lu",(unsigned)HC33_MESH_PEER_SECONDS,(unsigned long)start);
+    while(!atomic_load(&restarts)) {
         uint32_t now=xTaskGetTickCount()*portTICK_PERIOD_MS;
+#if HC33_MESH_PEER_SECONDS > 0
+        if((uint32_t)(now-start)>=HC33_MESH_PEER_SECONDS*1000U)break;
+#endif
         struct peer_event e;
         if(xQueueReceive(events,&e,pdMS_TO_TICKS(20))==pdTRUE) {
             if(e.tx){e.status.frame=e.bytes;edgez_umac_dispatch_tx_status(&runtime.umac,&e.status);}
@@ -117,5 +125,7 @@ void app_main(void)
         }
 
     }
-    rc=edgez_umac_mesh_runtime_stop(&runtime);edgez_rf_unbind_umac();ESP_LOGI(tag,"bounded stop rc=%d",rc);
+    rc=edgez_umac_mesh_runtime_stop(&runtime);edgez_rf_unbind_umac();
+    edgez_umac_detach_observer(&observer);vQueueDelete(events);
+    ESP_LOGI(tag,"configured stop rc=%d",rc);
 }

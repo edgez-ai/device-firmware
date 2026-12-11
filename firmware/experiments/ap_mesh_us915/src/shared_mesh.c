@@ -13,6 +13,12 @@
 #include "shared_mesh.h"
 #include "shared_policy.h"
 #include "mmwlan.h"
+#ifndef AP_MESH_RUN_SECONDS
+#define AP_MESH_RUN_SECONDS 120
+#endif
+#if AP_MESH_RUN_SECONDS < 0 || AP_MESH_RUN_SECONDS > 3600
+#error "Mesh bench duration must be 0 (continuous) or 1..3600 seconds"
+#endif
 LOG_MODULE_REGISTER(shared_mesh,LOG_LEVEL_DBG);
 extern int mmwlan_edgez_beacon_debug(unsigned int);
 extern int mmwlan_edgez_probe_mesh_vif(uint16_t *);
@@ -123,9 +129,10 @@ int shared_mesh_run(void)
     if(!rc)rc=edgez_umac_mesh_runtime_start(&runtime);
     LOG_INF("stage=runtime_start rc=%d running=%d last_driver=%d",rc,runtime.running,runtime.umac.last_driver_status);
     if(rc)return rc;
-    LOG_WRN("DIAGNOSTIC open Mesh, no secure keys or forwarding; HC33 observer is STA, not a Mesh peer");
-    int64_t end=k_uptime_get()+120000,next=0,summary=0;unsigned seq=0;
-    while(k_uptime_get()<end && !atomic_get(&restarts)) {
+    LOG_WRN("DIAGNOSTIC open Mesh, no secure keys or forwarding; peer state requires actual MPM exchange");
+    LOG_INF("stage=window seconds=%u continuous=%u",(unsigned)AP_MESH_RUN_SECONDS,AP_MESH_RUN_SECONDS==0);
+    int64_t end=AP_MESH_RUN_SECONDS ? k_uptime_get()+AP_MESH_RUN_SECONDS*1000LL : 0,next=0,summary=0;unsigned seq=0;
+    while((!end || k_uptime_get()<end) && !atomic_get(&restarts)) {
         int64_t now=k_uptime_get();struct mesh_event *e=k_fifo_get(&mesh_queue,K_MSEC(20));
         if(e) {
             if(e->tx){tx_count++;if(e->status.status_flags&EDGEZ_RF_TX_STATUS_FAILED)tx_failed++;
@@ -164,7 +171,7 @@ int shared_mesh_run(void)
             summary=now+10000;
         }
     }
-    LOG_INF("stage=stop bounded 120-second window complete or radio restart detected");
+    LOG_INF("stage=stop configured window complete or radio restart detected");
     rc=edgez_umac_mesh_runtime_stop(&runtime);
     struct mesh_event *pending;while((pending=k_fifo_get(&mesh_queue,K_NO_WAIT)))k_mem_slab_free(&mesh_events,pending);
     LOG_INF("stage=stop rc=%d AP_enabled=%d",rc,mmwlan_edgez_beacon_debug(0));return rc;

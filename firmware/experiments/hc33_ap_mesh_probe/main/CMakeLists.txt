@@ -16,6 +16,9 @@ if(HC33_STA_PING AND NOT HC33_DUAL_BEACON_OBSERVER)
 endif()
 
 if(HC33_MESH_PEER)
+ if(HC33_MESH_PEER_CONTINUOUS)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE HC33_MESH_PEER_SECONDS=0)
+ endif()
  target_include_directories(${COMPONENT_LIB} PRIVATE
   "$ENV{EDGEZ_HALOW_MESH_SOURCE_ROOT}/include"
   "${CMAKE_CURRENT_LIST_DIR}/../../ap_mesh_us915/src"
