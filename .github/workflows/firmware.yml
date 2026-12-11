@@ -9,7 +9,7 @@ on:
       mesh_source_ref:
         description: Exact private Mesh source commit for the diagnostic image
         type: string
-        default: 1a4a2c316dabdacfc6f6091a576a6dc94dc120e3
+        default: dc2bda79f5acab2cfaeb0dfb948a69c0c4bfdd64
   push:
     branches: [main, 'codex/provisioning-motion-sleep']
   pull_request:

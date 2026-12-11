@@ -17,7 +17,7 @@ on:
       mesh_source_ref:
         description: Exact edgez-halow-mesh source commit
         type: string
-        default: 1a4a2c316dabdacfc6f6091a576a6dc94dc120e3
+        default: dc2bda79f5acab2cfaeb0dfb948a69c0c4bfdd64
   push:
     branches: [main, 'codex/ht-hc33-independent']
     paths: ['firmware/esp32/**', 'firmware/src/**', 'third_party/wakaama', '.github/workflows/esp32.yml', '.github/scripts/**']
