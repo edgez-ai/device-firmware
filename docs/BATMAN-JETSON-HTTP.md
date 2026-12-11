@@ -42,3 +42,9 @@ Keep the existing 146aa76 peering image available for rollback. No full erase.
 
 Status: implementation/build validation in progress. Jetson-only example.com
 HTTP 200 confirms upstream access, not device-through-Mesh connectivity.
+
+The first CI link exceeded the 256 KiB RAM budget by 42,532 bytes. The isolated
+HTTP profile bounds native data packet pools to 12 RX/12 TX (command pools stay
+separate), reserves two management TX blocks, uses 48 Zephyr RX/TX buffers and
+a four-frame output queue. Full-size frame/MTU support remains intact. These
+limits apply only to this low-throughput bench; baseline pools stay 32/32.

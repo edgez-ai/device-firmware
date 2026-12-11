@@ -32,7 +32,7 @@ static uint32_t mesh_sequence, token=0x200000;
 static unsigned ogm_rx, data_rx, tx_ok, tx_error, input_ok, input_drop;
 static atomic_t output_drop, ip_ready;
 struct output { uint16_t len; uint8_t frame[1414]; };
-K_MSGQ_DEFINE(output_queue, sizeof(struct output), 6, 4);
+K_MSGQ_DEFINE(output_queue, sizeof(struct output), 4, 4);
 static struct output outgoing;
 static struct net_in_addr local_ip;
 
@@ -120,7 +120,7 @@ void batman_http_init(struct edgez_umac_mesh_runtime *r,const uint8_t self[6])
 bool batman_http_raw_receive(const struct edgez_umac_rx_frame *r)
 {
     const uint8_t *p=r->data;
-    if(r->length<32 || (p[0]&0xfc)!=0x88 || (p[1]&0x41) || !(p[4]&1) || !(p[25]&1))return false;
+    if(r->length<32 || p[0]!=0x88 || (p[1]&0x41) || !(p[4]&1) || !(p[25]&1))return false;
     struct edgez_mesh_msdu msdu;
     if(edgez_mesh_msdu_decode(&msdu,p+4,p+16,p+26,r->length-26))return false;
     struct edgez_mesh_rx_data f={.mesh_control=msdu.mesh_control,
@@ -165,7 +165,7 @@ void batman_http_tick(void)
         net_addr_pton(AF_INET,address,&local_ip);
         net_addr_pton(AF_INET,"255.255.0.0",&mask);net_addr_pton(AF_INET,"10.84.0.1",&gw);
         if(!net_if_ipv4_addr_add(iface,&local_ip,NET_ADDR_MANUAL,0))return;
-        net_if_ipv4_set_netmask(iface,&mask);net_if_ipv4_set_gw(iface,&gw);
+        net_if_ipv4_set_netmask_by_addr(iface,&local_ip,&mask);net_if_ipv4_set_gw(iface,&gw);
         const char *servers[]={"10.84.0.1",NULL};
         int rc=dns_resolve_reconfigure(dns_resolve_get_default(),servers,NULL,DNS_SOURCE_MANUAL);
         net_if_set_default(iface);net_if_carrier_on(iface);int up=net_if_up(iface);
