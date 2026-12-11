@@ -37,8 +37,7 @@ if(HC33_MESH_PEER AND NOT CMAKE_SCRIPT_MODE_FILE)
  target_link_libraries(shims PUBLIC morse_rf_boundary)
  target_link_libraries(morse_rf_boundary PUBLIC shims mmpktmem)
  # A driver-only receive-filter control; no native STA, scan job or hopping.
- target_sources(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/mesh_discovery.c")
- target_include_directories(${COMPONENT_LIB} PRIVATE "${MM_IOT_SDK}/framework/morselib/src/internal")
+ target_sources(morse_rf_boundary PRIVATE "${CMAKE_CURRENT_LIST_DIR}/mesh_discovery.c")
 endif()
 
 if(NOT CMAKE_SCRIPT_MODE_FILE AND TARGET mmhostap)
