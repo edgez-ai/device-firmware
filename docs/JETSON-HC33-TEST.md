@@ -1,5 +1,57 @@
 # Jetson1 / HC33 gateway validation — 2026-12-11
 
+## HC33 reboot recovery: receive-filter fix
+
+This supersedes the HC33 asymmetric-reboot limitation in the earlier milestone
+below. It does not claim to fix general supplicant RECONFIGURE behavior.
+
+HC33's previous RF-only application received nRF legacy Mesh Beacons but no
+S1G Beacons from Jetson. After HC33 lost its peer table, Jetson could retain an
+old ESTAB entry and neither side initiated a fresh exchange. The HC33-only
+`HC33_MESH_DISCOVERY_RX` setting now requests same-channel discovery delivery
+with `mmdrv_cfg_scan(true)` after runtime startup. No scan job, hopping or probe
+TX is started. The control is compiled inside the existing native RF boundary;
+it is disabled before a normal stop. Native STA and production builds are not
+changed. Actual S1G/Jetson counters now advance, including frames tagged VIF255.
+Channel and Mesh-ID checks remain in the common runtime before discovery.
+
+The initial receive-filter image recovered both links but had 21 startup queue
+drops, so its strict hardware gate failed. The final image suppresses per-Beacon
+RX/TX UART logging (keeps peering/state logs and periodic counters) and uses a
+64-frame application queue. No timer-based gateway restart or stale-peer cleanup
+workaround was added.
+
+Final deployed HC33 application: device-firmware
+`226f9baebac3acc4d43004518c3e4f9bb4ef50eb`, Mesh core
+`dc2bda79f5acab2cfaeb0dfb948a69c0c4bfdd64`.
+[GitHub Actions build 48767024980](https://github.com/edgez-ai/device-firmware/actions/runs/48767024980)
+passed, including the existing credential-codec check. Manifest, artifact hashes
+and application size (746928 bytes, inside the existing 0x10000/3-MiB slot) were
+verified; app-only flash/hash verification succeeded. Existing boot/NVS and
+factory references matched in memory after programming; no device backup was
+created.
+
+A single UART session independently reset only HC33 three times. Each round
+required a fresh runtime start, new authorization of both named peers,
+received Jetson Mesh Beacons, two established links, and at least 25 continuous
+seconds with those conditions and no radio fault, restart or event-queue drop.
+First-two-link times are periodic-summary observations, not subsecond handshake
+latency measurements. Beacon counts are the last captured periodic snapshots.
+
+| Reset round | First two links observed (s) | Established | Jetson Mesh Beacons | Radio restarts / queue drops |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 11.31 | 2 | 293 | 0 / 0 |
+| 2 | 11.27 | 2 | 293 | 0 / 0 |
+| 3 | 11.25 | 2 | 294 | 0 / 0 |
+
+Jetson's parallel station samples showed fresh HC33 connected-time counters and
+OPN_RCVD to ESTAB, while its nRF link remained ESTAB. The container start time
+was unchanged throughout: `2026-12-11T10:24:39.301079148Z`. Neither Jetson nor
+nRF was restarted or reconfigured for this final test. Raw UART captures and
+machine-readable gate results stay local under artifacts/jetson-mesh-20261211.
+This verifies HC33 MCU resets in the open three-node bench; it is not a full
+power-loss, secure-Mesh, data-forwarding or long-duration soak test.
+
 ## Three-node interop milestone: paired S1G fix
 
 Both MCU application images come from device-firmware 146aa76c1164632db68ee78620b5aa0145fd16d5,

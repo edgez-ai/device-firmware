@@ -37,6 +37,28 @@ Only the existing HC33 application slot is programmed, with the original
 STA observer image retained for rollback. These applications are test tools,
 not a claim that IP or cross-node Mesh peering has passed hardware validation.
 
+## Mesh restart discovery
+
+The explicit RF-only Mesh application enables `HC33_MESH_DISCOVERY_RX` by
+default. A small control function compiled in `morse_rf_boundary` calls the
+SDK's `mmdrv_cfg_scan(true)` after runtime startup, requesting discovery-frame
+delivery on the configured channel. This starts no scan job, hopping or probe
+transmission. It is not enabled for the native STA or passive-observer programs.
+The setting can be disabled with `-DHC33_MESH_DISCOVERY_RX=OFF` for a control build.
+The receive filter is disabled before a normal runtime stop; initialization
+failure tears down the radio rather than claiming a working Mesh peer.
+
+This matters when an MCU restarts while the gateway retains its old neighbor
+entry: receiving a matching Mesh Beacon lets the fresh runtime initiate its
+own peering exchange. A retained gateway ESTAB entry alone is not a recovery
+pass. The single RF owner may receive discovery packets tagged VIF 255; the
+runtime still checks channel and Mesh ID before discovering a neighbor.
+`DISCOVERY S1G` and `JETSON_MESH` count actual received Beacons independently
+of successful peer states. Per-Beacon RX/TX UART logs are suppressed; peering
+logs and periodic counters remain. The application event queue is bounded to
+64 frames to accommodate discovery/handshake bursts. The raw-observer queue
+is separate and remains at 32 frames.
+
 ## Raw AP + Mesh Beacon receiver
 
 The independent receiver is selected with the ESP-IDF CMake cache option
